@@ -5,7 +5,7 @@ import type {
   ExecMode,
   ModelFamilyGroup,
   OfficialModelInfo,
-  OfficialQuotaBucketWithGroup,
+  OfficialQuotaGroup,
   OfficialSnapshot,
 } from '../types';
 import { ContextVial } from './ContextVial';
@@ -30,15 +30,17 @@ export interface ComposerFooterProps {
   streaming: boolean;
   disabled: boolean;
   official: OfficialSnapshot | null;
-  officialBuckets: OfficialQuotaBucketWithGroup[];
+  officialGroups: OfficialQuotaGroup[];
   modelFamilies: ModelFamilyGroup[];
   activeModelObj: OfficialModelInfo | null;
   activeFamilyGroup: ModelFamilyGroup | null;
   switchingModel: boolean;
+  refreshingModels?: boolean;
   modelPickerOpen: boolean;
   onToggleModelPicker: () => void;
   onCloseModelPicker: () => void;
   onSelectModel: (modelId: string, clearEffort?: boolean) => void;
+  onRefreshModels?: () => void;
   modelPickerRef: React.RefObject<HTMLDivElement | null>;
   activeContextInfo: { used: number; cw: number; pct: number };
   vialPopoverOpen: boolean;
@@ -65,15 +67,17 @@ export function ComposerFooter({
   streaming,
   disabled,
   official,
-  officialBuckets,
+  officialGroups,
   modelFamilies,
   activeModelObj,
   activeFamilyGroup,
   switchingModel,
+  refreshingModels,
   modelPickerOpen,
   onToggleModelPicker,
   onCloseModelPicker,
   onSelectModel,
+  onRefreshModels,
   modelPickerRef,
   activeContextInfo,
   vialPopoverOpen,
@@ -102,11 +106,21 @@ export function ComposerFooter({
 
   const activeModeInfo = EXEC_MODES.find((m) => m.key === execMode) ?? EXEC_MODES[0];
 
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(180, Math.max(66, el.scrollHeight))}px`;
+  }, [prompt]);
+
   return (
     <div className="px-4 pb-3.5 pt-1 sm:px-6">
-      <div className="prism-composer-card mx-auto max-w-[820px] rounded-2xl transition">
+      <div className="prism-composer-card mx-auto max-w-[880px] rounded-2xl transition">
         <textarea
-          rows={3}
+          ref={textareaRef}
+          rows={2}
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value)}
           onKeyDown={(e) => {
@@ -128,14 +142,17 @@ export function ComposerFooter({
             <ModelEffortPopover
               open={modelPickerOpen}
               switchingModel={switchingModel}
+              refreshingModels={refreshingModels}
               source={official?.models?.source}
               modelFamilies={modelFamilies}
+              officialGroups={officialGroups}
               activeModelObj={activeModelObj}
               activeFamilyGroup={activeFamilyGroup}
               containerRef={modelPickerRef}
               onToggle={onToggleModelPicker}
               onClose={onCloseModelPicker}
               onSelectModel={onSelectModel}
+              onRefreshModels={onRefreshModels}
             />
 
             <div ref={modeRef} className="relative">
@@ -274,7 +291,7 @@ export function ComposerFooter({
               open={vialPopoverOpen}
               onToggle={onToggleVialPopover}
               onClose={onCloseVialPopover}
-              officialBuckets={officialBuckets}
+              officialGroups={officialGroups}
               linkedConv={linkedConv}
               onCompress={onCompressConversation}
               containerRef={vialRef}

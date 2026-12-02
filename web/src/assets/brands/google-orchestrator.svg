@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <path
+    d="M12 1.5C12.55 6.4 15.6 10.2 20.5 11.5L12 12V1.5Z"
+    fill="#4285F4"
+  />
+  <path
+    d="M22.5 12C17.6 12.55 13.8 15.6 12.5 20.5L12 12H22.5Z"
+    fill="#34A853"
+  />
+  <path
+    d="M12 22.5C11.45 17.6 8.4 13.8 3.5 12.5L12 12V22.5Z"
+    fill="#FBBC04"
+  />
+  <path
+    d="M1.5 12C6.4 11.45 10.2 8.4 11.5 3.5L12 12H1.5Z"
+    fill="#EA4335"
+  />
+  <circle cx="12" cy="12" r="2.3" fill="#FFFFFF" fill-opacity="0.92" />
+</svg>

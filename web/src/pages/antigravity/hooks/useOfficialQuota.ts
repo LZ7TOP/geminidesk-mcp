@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch, callTool } from '../../../lib/api';
 import type { SanitizedConfig } from '../../../types';
 import { EFFORT_ORDER } from '../constants';
-import type { ModelFamilyGroup, OfficialQuotaBucketWithGroup, OfficialSnapshot } from '../types';
+import type {
+  ModelFamilyGroup,
+  OfficialQuotaBucketWithGroup,
+  OfficialQuotaGroup,
+  OfficialSnapshot,
+} from '../types';
+import { matchQuotaGroupForProvider } from '../utils';
 
 export function useOfficialQuota({
   onDefaultWorkspace,
@@ -99,15 +105,20 @@ export function useOfficialQuota({
     }
   }, [loadOfficial, notify]);
 
+  const officialGroups = useMemo<OfficialQuotaGroup[]>(
+    () => official?.quota?.groups || [],
+    [official],
+  );
+
   const officialBuckets = useMemo<OfficialQuotaBucketWithGroup[]>(() => {
     const list: OfficialQuotaBucketWithGroup[] = [];
-    for (const g of official?.quota?.groups || []) {
+    for (const g of officialGroups) {
       for (const b of g.buckets || []) {
         list.push({ ...b, groupName: g.name });
       }
     }
     return list;
-  }, [official]);
+  }, [officialGroups]);
 
   const modelFamilies = useMemo<ModelFamilyGroup[]>(() => {
     const list = official?.models?.models || [];
@@ -152,12 +163,19 @@ export function useOfficialQuota({
     );
   }, [modelFamilies, activeModelObj]);
 
+  const activeQuotaGroup = useMemo(
+    () => matchQuotaGroupForProvider(officialGroups, activeModelObj?.provider, activeModelObj?.id),
+    [officialGroups, activeModelObj],
+  );
+
   return {
     official,
     refreshingOfficial,
     switchingModel,
     updatingCli,
     nowMs,
+    officialGroups,
+    activeQuotaGroup,
     officialBuckets,
     modelFamilies,
     activeModelObj,

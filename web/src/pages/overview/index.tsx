@@ -71,7 +71,11 @@ export function OverviewPage({
   const toggleCapability = async (key: ToggleableCapability) => {
     if (!config) return;
     const current =
-      key === 'antigravity' ? (config.antigravity?.enabled ?? true) : config[key].enabled;
+      key === 'antigravity'
+        ? (config.antigravity?.enabled ?? true)
+        : key === 'browser'
+          ? (config.browser?.enabled ?? true)
+          : config[key].enabled;
     try {
       const res = await apiFetch<{ ok: true; config: SanitizedConfig }>('/api/config', {
         method: 'PUT',

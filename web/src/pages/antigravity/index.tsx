@@ -38,7 +38,9 @@ export function AntigravityPage(props: AntigravityPageProps) {
         sidebarCollapsed={ui.sidebarCollapsed}
         onToggleSidebar={ui.toggleSidebar}
         official={quota.official}
-        officialBuckets={quota.officialBuckets}
+        officialGroups={quota.officialGroups}
+        activeQuotaGroup={quota.activeQuotaGroup}
+        activeModelObj={quota.activeModelObj}
         conversationCount={session.conversations.length}
         nowMs={quota.nowMs}
         statsOpen={ui.statsOpen}
@@ -85,6 +87,11 @@ export function AntigravityPage(props: AntigravityPageProps) {
       <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
         <ConversationSidebar
           collapsed={ui.sidebarCollapsed}
+          onCloseMobile={() => {
+            if (!ui.sidebarCollapsed && window.innerWidth < 768) {
+              ui.toggleSidebar();
+            }
+          }}
           leftTab={ui.leftTab}
           onChangeTab={ui.setLeftTab}
           conversations={session.conversations}
@@ -118,12 +125,18 @@ export function AntigravityPage(props: AntigravityPageProps) {
             activeModelLabel={
               quota.activeModelObj?.label || quota.official?.activeModel || '已就绪'
             }
+            activeModelObj={quota.activeModelObj}
+            activeQuotaGroup={quota.activeQuotaGroup}
+            todayTasks={quota.official?.telemetry?.today?.tasks}
+            todayTokens={quota.official?.telemetry?.today?.totalTokens}
             workspace={page.workspace}
             isPrismDark={ui.isPrismDark}
             liveElapsedSec={stream.liveElapsedSec}
             copiedTurnId={ui.copiedTurnId}
             messagesEndRef={page.messagesEndRef}
             onOpenFolderPicker={() => ui.setFolderPickerOpen(true)}
+            onOpenModelPicker={() => ui.setModelPickerOpen(true)}
+            onPickStarterPrompt={(p) => page.setPrompt(p)}
             onCopyTurn={(t) => ui.copyTurnResponse(t.id, t.response)}
             onRetryTurn={(p) => void stream.sendPrompt(p)}
           />
@@ -140,11 +153,12 @@ export function AntigravityPage(props: AntigravityPageProps) {
             streaming={stream.streaming}
             disabled={page.disabled}
             official={quota.official}
-            officialBuckets={quota.officialBuckets}
+            officialGroups={quota.officialGroups}
             modelFamilies={quota.modelFamilies}
             activeModelObj={quota.activeModelObj}
             activeFamilyGroup={quota.activeFamilyGroup}
             switchingModel={quota.switchingModel}
+            refreshingModels={quota.refreshingOfficial}
             modelPickerOpen={ui.modelPickerOpen}
             onToggleModelPicker={() => {
               ui.setModelPickerOpen((o) => !o);
@@ -155,6 +169,7 @@ export function AntigravityPage(props: AntigravityPageProps) {
               void quota.handleSwitchModel(id);
               if (clear) page.setEffort('');
             }}
+            onRefreshModels={() => void quota.loadOfficial('force')}
             modelPickerRef={ui.modelPickerRef}
             activeContextInfo={page.activeContextInfo}
             vialPopoverOpen={ui.vialPopoverOpen}

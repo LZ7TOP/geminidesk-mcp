@@ -12,16 +12,23 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { PRISM_THEMES } from '../constants';
-import type { OfficialQuotaBucketWithGroup, OfficialSnapshot, PrismThemeKey } from '../types';
-import { formatResetCountdown, getBucketTone } from '../utils';
-import { AntigravityLogo } from './ProviderBrandIcon';
+import type {
+  OfficialModelInfo,
+  OfficialQuotaGroup,
+  OfficialSnapshot,
+  PrismThemeKey,
+} from '../types';
+import { formatGroupShortName, formatNumber, formatResetCountdown, getBucketTone } from '../utils';
+import { AntigravityLogo, ProviderBrandIcon, QuotaGroupBrandIcon } from './ProviderBrandIcon';
 import { TelemetryPopover } from './TelemetryPopover';
 
 export interface StudioHeaderProps {
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   official: OfficialSnapshot | null;
-  officialBuckets: OfficialQuotaBucketWithGroup[];
+  officialGroups: OfficialQuotaGroup[];
+  activeQuotaGroup: OfficialQuotaGroup | null;
+  activeModelObj: OfficialModelInfo | null;
   conversationCount: number;
   nowMs: number;
   statsOpen: boolean;
@@ -43,7 +50,9 @@ export function StudioHeader({
   sidebarCollapsed,
   onToggleSidebar,
   official,
-  officialBuckets,
+  officialGroups,
+  activeQuotaGroup,
+  activeModelObj,
   conversationCount,
   nowMs,
   statsOpen,
@@ -60,19 +69,21 @@ export function StudioHeader({
   updatingCli,
   onUpdateCli,
 }: StudioHeaderProps) {
+  const headerBuckets = activeQuotaGroup?.buckets || [];
+
   return (
     <header
-      className="relative z-20 flex flex-wrap items-center justify-between gap-2.5 border-b px-3.5 py-2 backdrop-blur-md"
+      className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2 backdrop-blur-md"
       style={{
         borderColor: 'var(--prism-border)',
         background: 'color-mix(in srgb, var(--prism-surface) 90%, transparent)',
       }}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={onToggleSidebar}
-          className="hidden h-7 w-7 items-center justify-center rounded-lg border transition hover:opacity-90 md:inline-flex"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border transition hover:opacity-90"
           style={{
             borderColor: 'var(--prism-border-strong)',
             background: 'var(--prism-surface-2)',
@@ -100,59 +111,114 @@ export function StudioHeader({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {officialBuckets.slice(0, 2).map((b) => {
-            const { countdown, exact } = formatResetCountdown(b.resetTime, nowMs);
-            const tone = getBucketTone(b.remainingPercent);
-            const label = b.window === '5h' || b.id.includes('5h') ? '5h' : '周额度';
-            return (
-              <div
-                key={b.id}
-                title={`${b.groupName} · ${b.name} · 剩余 ${b.remainingPercent.toFixed(1)}% · ${countdown}后重置 (${exact})`}
-                className="inline-flex h-7 items-center gap-2 rounded-lg border px-2.5 text-[11px]"
+        {activeModelObj && (
+          <div
+            className="hidden h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] lg:inline-flex"
+            style={{
+              borderColor: 'var(--prism-border)',
+              background: 'var(--prism-canvas)',
+            }}
+            title={`当前激活模型：${activeModelObj.label} (${activeModelObj.id})`}
+          >
+            <ProviderBrandIcon
+              provider={activeModelObj.provider}
+              modelId={activeModelObj.id}
+              className="h-3.5 w-3.5"
+            />
+            <span className="max-w-[140px] truncate font-medium">{activeModelObj.family}</span>
+            {activeModelObj.effort && (
+              <span
+                className="rounded px-1 py-px font-mono text-[9.5px] font-semibold"
                 style={{
-                  borderColor: 'var(--prism-border)',
-                  background: 'var(--prism-surface-2)',
+                  background: 'var(--prism-accent-soft)',
+                  color: 'var(--prism-accent)',
                 }}
               >
-                <span style={{ color: 'var(--prism-text-dim)' }}>{label}</span>
-                <div
-                  className="h-1.5 w-12 overflow-hidden rounded-full"
-                  style={{ background: 'var(--prism-canvas)' }}
-                >
-                  <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{ width: `${Math.max(3, b.remainingPercent)}%`, background: tone }}
-                  />
-                </div>
-                <span className="font-mono font-semibold" style={{ color: tone }}>
-                  {b.remainingPercent.toFixed(0)}%
-                </span>
-                <span
-                  className="hidden items-center gap-0.5 font-mono text-[10px] xl:inline-flex"
-                  style={{ color: 'var(--prism-text-dim)' }}
-                >
-                  <Clock className="h-2.5 w-2.5" />
-                  {countdown}
-                </span>
-              </div>
-            );
-          })}
-          {official?.telemetry?.speed?.currentTokPerSec ? (
-            <div
-              className="hidden h-7 items-center gap-1 rounded-lg border px-2 font-mono text-[10.5px] 2xl:inline-flex"
-              style={{
-                borderColor: 'var(--prism-border)',
-                background: 'var(--prism-surface-2)',
-                color: 'var(--prism-text-muted)',
-              }}
-              title="最近任务输出速度"
-            >
-              <Activity className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
-              {official.telemetry.speed.currentTokPerSec} tok/s
-            </div>
-          ) : null}
-        </div>
+                {activeModelObj.effort}
+              </span>
+            )}
+          </div>
+        )}
+
+        {headerBuckets.length > 0 && (
+          <button
+            type="button"
+            onClick={onToggleStats}
+            title="点击查看全模型额度池（Gemini / Claude & GPT）与实时遥测"
+            className="inline-flex h-7 items-center gap-2 rounded-lg border px-2.5 text-[11px] transition hover:opacity-90"
+            style={{
+              borderColor: 'var(--prism-border)',
+              background: 'var(--prism-surface-2)',
+            }}
+          >
+            {activeQuotaGroup && (
+              <span
+                className="hidden items-center gap-1 font-medium sm:inline-flex"
+                style={{ color: 'var(--prism-text-muted)' }}
+              >
+                <QuotaGroupBrandIcon groupName={activeQuotaGroup.name} className="h-3 w-3" />
+                <span>{formatGroupShortName(activeQuotaGroup.name)}</span>
+              </span>
+            )}
+            {headerBuckets.slice(0, 2).map((b, idx) => {
+              const { countdown, untouched } = formatResetCountdown(b.resetTime, nowMs);
+              const tone = getBucketTone(b.remainingPercent);
+              const label = b.window === '5h' || b.id.includes('5h') ? '5h' : '周';
+              return (
+                <React.Fragment key={b.id}>
+                  {idx > 0 && (
+                    <span
+                      className="h-3 w-px"
+                      style={{ background: 'var(--prism-border-strong)' }}
+                    />
+                  )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span style={{ color: 'var(--prism-text-dim)' }}>{label}</span>
+                    <span
+                      className="hidden h-1.5 w-9 overflow-hidden rounded-full sm:inline-block"
+                      style={{ background: 'var(--prism-canvas)' }}
+                    >
+                      <span
+                        className="block h-full rounded-full transition-all duration-500"
+                        style={{ width: `${Math.max(3, b.remainingPercent)}%`, background: tone }}
+                      />
+                    </span>
+                    <span className="font-mono font-semibold" style={{ color: tone }}>
+                      {b.remainingPercent.toFixed(0)}%
+                    </span>
+                    <span
+                      className="hidden items-center gap-0.5 font-mono text-[9.5px] xl:inline-flex"
+                      style={{ color: 'var(--prism-text-dim)' }}
+                    >
+                      {!untouched && <Clock className="h-2.5 w-2.5" />}
+                      {untouched ? '未消耗' : countdown}
+                    </span>
+                  </span>
+                </React.Fragment>
+              );
+            })}
+          </button>
+        )}
+
+        {official?.telemetry?.speed?.currentTokPerSec ? (
+          <div
+            className="hidden h-7 items-center gap-1.5 rounded-lg border px-2 font-mono text-[10.5px] 2xl:inline-flex"
+            style={{
+              borderColor: 'var(--prism-border)',
+              background: 'var(--prism-surface-2)',
+              color: 'var(--prism-text-muted)',
+            }}
+            title={`今日累计 ${formatNumber(official.telemetry.today?.totalTokens || 0)} Tokens`}
+          >
+            <Activity className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
+            <span>{official.telemetry.speed.currentTokPerSec} tok/s</span>
+            {official.telemetry.today?.totalTokens ? (
+              <span style={{ color: 'var(--prism-text-dim)' }}>
+                · 今日 {formatNumber(official.telemetry.today.totalTokens)}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="flex items-center gap-1.5">
@@ -166,16 +232,16 @@ export function StudioHeader({
               background: statsOpen ? 'var(--prism-accent-soft)' : 'var(--prism-surface-2)',
               color: statsOpen ? 'var(--prism-accent)' : 'var(--prism-text)',
             }}
-            title="查看额度、输出速度、TTFT 与会话统计"
+            title="查看多模型额度池、输出速度、TTFT 与会话统计"
           >
             <BarChart3 className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
-            <span className="hidden sm:inline">统计</span>
+            <span className="hidden sm:inline">额度与遥测</span>
           </button>
 
           {statsOpen && (
             <TelemetryPopover
               official={official}
-              officialBuckets={officialBuckets}
+              officialGroups={officialGroups}
               conversationCount={conversationCount}
               nowMs={nowMs}
               onClose={onCloseStats}

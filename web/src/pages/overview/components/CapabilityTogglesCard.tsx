@@ -5,6 +5,7 @@ import {
   Database,
   FolderOpen,
   GitBranch,
+  Globe,
   Layers,
   Server,
   Terminal,
@@ -13,7 +14,7 @@ import type { SanitizedConfig, ViewKey } from '../../../types';
 import { Badge, btnGhost, Card } from '../../../components/ui';
 
 export type ToggleableCapability =
-  'terminal' | 'services' | 'git' | 'mysql' | 'apps' | 'antigravity';
+  'terminal' | 'services' | 'git' | 'mysql' | 'apps' | 'antigravity' | 'browser';
 
 export interface CapabilityTogglesCardProps {
   config: SanitizedConfig | null;
@@ -74,6 +75,13 @@ export function CapabilityTogglesCard({
       enabled: config?.antigravity?.enabled ?? false,
       icon: Bot,
       jump: 'antigravity',
+    },
+    {
+      key: 'browser',
+      title: '浏览器控制与巡检',
+      enabled: config?.browser?.enabled ?? true,
+      icon: Globe,
+      jump: 'ops',
     },
   ];
 

@@ -109,6 +109,12 @@ export function LinkedStrip({
         >
           {linkedConv.id.slice(0, 8)}
         </span>
+        <span
+          className="hidden rounded px-1.5 py-0.5 font-mono text-[10px] md:inline"
+          style={{ background: 'var(--prism-surface-2)', color: 'var(--prism-text-dim)' }}
+        >
+          {linkedConv.stepCount} 步 · {linkedConv.occupancyPercent.toFixed(1)}%
+        </span>
         {linkedConv.source && (
           <span
             className="hidden rounded px-1.5 py-0.5 font-mono text-[9.5px] uppercase sm:inline"

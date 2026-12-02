@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, Check, Copy, Loader2, Play, TerminalSquare, Wand2 } from 'lucide-react';
+import {
+  Activity,
+  Check,
+  Copy,
+  Download,
+  Image as ImageIcon,
+  Loader2,
+  Play,
+  TerminalSquare,
+  Wand2,
+} from 'lucide-react';
 import { apiFetch } from '../../../lib/api';
 import type { ToolDescriptor } from '../../../types';
 import { Badge, btnPrimary, btnSecondary, Card, inputCls, Select } from '../../../components/ui';
@@ -28,7 +38,11 @@ function buildSampleArgs(tool: ToolDescriptor | undefined): Record<string, unkno
     } else if (p.type === 'object') {
       sample[p.name] = {};
     } else {
-      sample[p.name] = p.name.toLowerCase().includes('path') ? '.' : '';
+      sample[p.name] = p.name.toLowerCase().includes('path')
+        ? '.'
+        : p.name.toLowerCase().includes('url')
+          ? 'http://127.0.0.1:3000'
+          : '';
     }
   }
   return sample;
@@ -40,6 +54,7 @@ export function ToolsPlaygroundTab({ tools, notify }: ToolsPlaygroundTabProps) {
   const [selectedToolName, setSelectedToolName] = useState(tools[0]?.name || 'system_get_policy');
   const [toolArgsJson, setToolArgsJson] = useState('{}');
   const [toolResult, setToolResult] = useState('');
+  const [toolImages, setToolImages] = useState<Array<{ data: string; mimeType: string }>>([]);
   const [executing, setExecuting] = useState(false);
   const [copiedOutput, setCopiedOutput] = useState(false);
 
@@ -85,16 +100,31 @@ export function ToolsPlaygroundTab({ tools, notify }: ToolsPlaygroundTabProps) {
   const handleInvokeTool = async (e: React.FormEvent) => {
     e.preventDefault();
     setExecuting(true);
+    setToolImages([]);
     try {
       const parsed = JSON.parse(toolArgsJson || '{}') as Record<string, unknown>;
-      const res = await apiFetch<{ ok: true; data: unknown }>(
-        `/api/tools/${encodeURIComponent(selectedToolName)}`,
-        { method: 'POST', body: JSON.stringify(parsed) },
-      );
+      const res = await apiFetch<{
+        ok: true;
+        data: unknown;
+        raw?: {
+          content?: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+        };
+      }>(`/api/tools/${encodeURIComponent(selectedToolName)}`, {
+        method: 'POST',
+        body: JSON.stringify(parsed),
+      });
+      const imgs = (res.raw?.content ?? [])
+        .filter(
+          (c): c is { type: 'image'; data: string; mimeType: string } =>
+            c.type === 'image' && typeof c.data === 'string' && typeof c.mimeType === 'string',
+        )
+        .map((c) => ({ data: c.data, mimeType: c.mimeType }));
+      setToolImages(imgs);
       setToolResult(JSON.stringify(res.data, null, 2));
       notify(`工具 ${selectedToolName} 执行成功`, 'ok');
     } catch (err) {
       const msg = (err as Error).message;
+      setToolImages([]);
       setToolResult(`[错误] ${msg}`);
       notify(msg, 'err');
     } finally {
@@ -279,6 +309,42 @@ export function ToolsPlaygroundTab({ tools, notify }: ToolsPlaygroundTabProps) {
             <span>{copiedOutput ? '已复制' : '复制输出'}</span>
           </button>
         </div>
+        {toolImages.length > 0 && (
+          <div className="mb-3 space-y-2">
+            {toolImages.map((img, idx) => {
+              const dataUrl = `data:${img.mimeType};base64,${img.data}`;
+              const ext = img.mimeType.split('/')[1] || 'png';
+              return (
+                <div
+                  key={`tool-img-${idx}`}
+                  className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 text-[11px] text-slate-300">
+                    <span className="inline-flex items-center gap-1.5 font-medium">
+                      <ImageIcon className="h-3.5 w-3.5 text-indigo-400" />
+                      截图预览 #{idx + 1} ({img.mimeType})
+                    </span>
+                    <a
+                      href={dataUrl}
+                      download={`${selectedToolName}-${idx + 1}.${ext}`}
+                      className="inline-flex items-center gap-1 rounded border border-slate-700 px-2 py-0.5 text-[10.5px] hover:border-indigo-400"
+                    >
+                      <Download className="h-3 w-3" />
+                      下载图片
+                    </a>
+                  </div>
+                  <div className="max-h-80 overflow-auto p-2">
+                    <img
+                      src={dataUrl}
+                      alt={`${selectedToolName} screenshot ${idx + 1}`}
+                      className="mx-auto max-w-full rounded border border-slate-800 object-contain"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
         <pre className="flex-1 min-h-[440px] max-h-[600px] overflow-auto rounded-xl bg-slate-950 p-3 font-mono text-xs text-slate-200 whitespace-pre-wrap">
           {toolResult || '选择任意 MCP 工具并输入 JSON 参数后在此显示返回值。'}
         </pre>

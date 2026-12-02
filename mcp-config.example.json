@@ -59,6 +59,15 @@
   "clipboard": {
     "enabled": true
   },
+  "browser": {
+    "enabled": true,
+    "executablePath": "",
+    "headless": true,
+    "defaultViewportWidth": 1440,
+    "defaultViewportHeight": 900,
+    "defaultTimeoutMs": 30000,
+    "cdpUrl": ""
+  },
   "audit": {
     "enabled": true,
     "recordReads": false,

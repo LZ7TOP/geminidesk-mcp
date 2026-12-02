@@ -29,6 +29,7 @@ export interface ToolDescriptor {
     | 'network'
     | 'clipboard'
     | 'docker'
+    | 'browser'
     | 'system';
   auditCategory: AuditCategory;
   params: ToolParamDescriptor[];

@@ -6,6 +6,7 @@ import { ServicesTab } from './components/ServicesTab';
 import { GitOpsTab } from './components/GitOpsTab';
 import { MysqlOpsTab } from './components/MysqlOpsTab';
 import { AppsOpsTab } from './components/AppsOpsTab';
+import { BrowserOpsTab } from './components/BrowserOpsTab';
 
 export function OpsPage({ config, onConfigUpdated, notify }: OpsPageProps) {
   const [tab, setTab] = useState<OpsTab>('services');
@@ -22,6 +23,7 @@ export function OpsPage({ config, onConfigUpdated, notify }: OpsPageProps) {
             { value: 'git', label: 'Git 快捷管理' },
             { value: 'mysql', label: 'MySQL 数据库', badge: config?.mysql?.profiles?.length ?? 0 },
             { value: 'apps', label: '常用软件预设', badge: config?.apps?.presets?.length ?? 0 },
+            { value: 'browser', label: '浏览器检查' },
           ]}
         />
       </div>
@@ -34,6 +36,7 @@ export function OpsPage({ config, onConfigUpdated, notify }: OpsPageProps) {
       {tab === 'apps' && (
         <AppsOpsTab config={config} onConfigUpdated={onConfigUpdated} notify={notify} />
       )}
+      {tab === 'browser' && <BrowserOpsTab config={config} notify={notify} />}
     </div>
   );
 }

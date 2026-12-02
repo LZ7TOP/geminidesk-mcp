@@ -13,6 +13,7 @@ export const TOOL_CATEGORY_LABELS: Record<ToolDescriptor['category'], string> = 
   network: '网络',
   clipboard: '桌面/剪贴板',
   docker: 'Docker',
+  browser: '浏览器',
   system: '系统',
 };
 

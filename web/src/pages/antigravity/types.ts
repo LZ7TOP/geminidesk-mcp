@@ -62,6 +62,10 @@ export interface OfficialSnapshot {
     fetchedAt: string;
     description: string;
     groups: OfficialQuotaGroup[];
+    credits?: {
+      remainingCredits: number;
+      upgradeUri: string | null;
+    } | null;
     error?: string;
   };
   telemetry: {

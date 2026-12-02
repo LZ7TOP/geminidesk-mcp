@@ -1,7 +1,13 @@
 import React, { useId } from 'react';
 import { Minimize2, X } from 'lucide-react';
-import type { ConversationItem, OfficialQuotaBucketWithGroup } from '../types';
-import { formatNumber, getBucketTone } from '../utils';
+import type { ConversationItem, OfficialQuotaGroup } from '../types';
+import {
+  formatContextWindowShort,
+  formatGroupShortName,
+  formatNumber,
+  getBucketTone,
+} from '../utils';
+import { QuotaGroupBrandIcon } from './ProviderBrandIcon';
 
 export interface ContextVialProps {
   percent: number;
@@ -10,19 +16,10 @@ export interface ContextVialProps {
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
-  officialBuckets: OfficialQuotaBucketWithGroup[];
+  officialGroups: OfficialQuotaGroup[];
   linkedConv: ConversationItem | null;
   onCompress: (convId: string) => void;
   containerRef: React.RefObject<HTMLDivElement | null>;
-}
-
-function formatContextWindowBadge(cw: number): string {
-  if (!cw || cw <= 0) return '—';
-  if (cw >= 1_000_000) {
-    const m = cw / 1_000_000;
-    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
-  }
-  return `${Math.round(cw / 1000)}K`;
 }
 
 /** Obsidian Prism 动态上下文玻璃瓶 + 浮层 */
@@ -33,13 +30,13 @@ export function ContextVial({
   open,
   onToggle,
   onClose,
-  officialBuckets,
+  officialGroups,
   linkedConv,
   onCompress,
   containerRef,
 }: ContextVialProps) {
   const clipId = useId();
-  const cwLabel = formatContextWindowBadge(contextWindow);
+  const cwLabel = formatContextWindowShort(contextWindow);
   const clamped = Math.max(5, Math.min(100, percent));
   const fillColor = percent >= 80 ? '#f43f5e' : percent >= 50 ? '#f59e0b' : 'var(--prism-accent)';
   const fillHeight = Math.round((clamped / 100) * 18);
@@ -101,7 +98,7 @@ export function ContextVial({
       </button>
 
       {open && (
-        <div className="prism-popover-up prism-popover-surface absolute bottom-9 right-0 z-50 w-[272px] rounded-2xl p-3">
+        <div className="prism-popover-up prism-popover-surface absolute bottom-9 right-0 z-50 w-[290px] rounded-2xl p-3">
           <div className="mb-2 flex items-center justify-between text-xs font-semibold">
             <span>{cwLabel} 上下文水位</span>
             <button
@@ -114,7 +111,7 @@ export function ContextVial({
             </button>
           </div>
           <div
-            className="space-y-1.5 rounded-xl border p-2.5 font-mono text-[11px]"
+            className="space-y-2 rounded-xl border p-2.5 font-mono text-[11px]"
             style={{
               borderColor: 'var(--prism-border)',
               background: 'var(--prism-canvas)',
@@ -126,16 +123,38 @@ export function ContextVial({
                 {formatNumber(usedTokens)} / {formatNumber(contextWindow)}
               </span>
             </div>
-            {officialBuckets.map((b) => (
-              <div key={b.id} className="flex justify-between">
-                <span style={{ color: 'var(--prism-text-dim)' }}>
-                  {b.window === '5h' ? '5h 余量' : '周余量'}
-                </span>
-                <span style={{ color: getBucketTone(b.remainingPercent) }}>
-                  {b.remainingPercent.toFixed(1)}%
-                </span>
-              </div>
-            ))}
+            {officialGroups.map((g) => {
+              const b5h = g.buckets.find((b) => b.window === '5h' || b.id.includes('5h'));
+              const bW = g.buckets.find((b) => b.window === 'weekly' || b.id.includes('weekly'));
+              return (
+                <div
+                  key={g.name}
+                  className="flex items-center justify-between gap-2 border-t pt-1.5"
+                  style={{ borderColor: 'var(--prism-border)' }}
+                >
+                  <span
+                    className="inline-flex items-center gap-1.5 truncate text-[10.5px]"
+                    style={{ color: 'var(--prism-text-dim)' }}
+                  >
+                    <QuotaGroupBrandIcon groupName={g.name} className="h-3 w-3" />
+                    <span>{formatGroupShortName(g.name)}</span>
+                  </span>
+                  <span className="shrink-0 text-[10.5px]">
+                    {b5h && (
+                      <span style={{ color: getBucketTone(b5h.remainingPercent) }}>
+                        5h {b5h.remainingPercent.toFixed(0)}%
+                      </span>
+                    )}
+                    {b5h && bW && <span style={{ color: 'var(--prism-text-dim)' }}> · </span>}
+                    {bW && (
+                      <span style={{ color: getBucketTone(bW.remainingPercent) }}>
+                        周 {bW.remainingPercent.toFixed(0)}%
+                      </span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
           </div>
           {linkedConv && (
             <button

@@ -21,10 +21,14 @@ export function formatDuration(ms: number): string {
 export function formatResetCountdown(
   isoTime: string,
   nowMs: number,
-): { countdown: string; exact: string } {
+): { countdown: string; exact: string; untouched?: boolean } {
   if (!isoTime) return { countdown: '—', exact: '' };
   const target = new Date(isoTime).getTime();
   if (Number.isNaN(target)) return { countdown: '—', exact: isoTime };
+  // Epoch-0 / 1970-01-01 indicates the quota window has not started consuming yet
+  if (target <= 86_400_000 || isoTime.startsWith('1970-01-01')) {
+    return { countdown: '满额未计窗', exact: '尚未触发重置计时', untouched: true };
+  }
   const exact = new Date(target).toLocaleString('zh-CN', {
     month: '2-digit',
     day: '2-digit',
@@ -40,6 +44,43 @@ export function formatResetCountdown(
   if (days > 0) return { countdown: `${days}d ${hours}h`, exact };
   if (hours > 0) return { countdown: `${hours}h ${mins}m`, exact };
   return { countdown: `${Math.max(1, mins)}m`, exact };
+}
+
+export function formatContextWindowShort(cw: number): string {
+  if (!cw || cw <= 0) return '—';
+  if (cw >= 1_000_000) {
+    const m = cw / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  return `${Math.round(cw / 1000)}K`;
+}
+
+export function formatGroupShortName(groupName: string): string {
+  const lower = (groupName || '').toLowerCase();
+  if (lower.includes('claude') || lower.includes('gpt')) return 'Claude / GPT';
+  if (lower.includes('gemini')) return 'Gemini';
+  return groupName || '默认额度池';
+}
+
+export function matchQuotaGroupForProvider<T extends { name: string; description: string }>(
+  groups: T[],
+  provider?: string,
+  modelId?: string,
+): T | null {
+  if (!groups.length) return null;
+  const hint = `${provider || ''} ${modelId || ''}`.toLowerCase();
+  if (
+    hint.includes('anthropic') ||
+    hint.includes('claude') ||
+    hint.includes('openai') ||
+    hint.includes('gpt')
+  ) {
+    return groups.find((g) => /claude|gpt|openai/i.test(`${g.name} ${g.description}`)) ?? groups[0];
+  }
+  if (hint.includes('google') || hint.includes('gemini') || hint.includes('orchestrator')) {
+    return groups.find((g) => /gemini/i.test(`${g.name} ${g.description}`)) ?? groups[0];
+  }
+  return groups[0];
 }
 
 export function formatRelTime(iso: string): string {

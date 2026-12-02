@@ -94,6 +94,15 @@ export interface McpConfig {
   clipboard: {
     enabled: boolean;
   };
+  browser: {
+    enabled: boolean;
+    executablePath: string;
+    headless: boolean;
+    defaultViewportWidth: number;
+    defaultViewportHeight: number;
+    defaultTimeoutMs: number;
+    cdpUrl: string;
+  };
   audit: {
     enabled: boolean;
     recordReads: boolean;
@@ -537,6 +546,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
   const fileAntigravity = (fileCfg.antigravity ?? {}) as Record<string, unknown>;
   const fileNetwork = (fileCfg.network ?? {}) as Record<string, unknown>;
   const fileClipboard = (fileCfg.clipboard ?? {}) as Record<string, unknown>;
+  const fileBrowser = (fileCfg.browser ?? {}) as Record<string, unknown>;
   const fileAudit = (fileCfg.audit ?? {}) as Record<string, unknown>;
   const fileUi = (fileCfg.ui ?? {}) as Record<string, unknown>;
   const fileTunnel = (fileCfg.tunnel ?? {}) as Record<string, unknown>;
@@ -806,6 +816,42 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
         typeof fileClipboard.enabled === 'boolean' ? fileClipboard.enabled : true,
       ),
     },
+    browser: {
+      enabled: parseBooleanEnv(
+        process.env.MCP_BROWSER_ENABLED,
+        typeof fileBrowser.enabled === 'boolean' ? fileBrowser.enabled : true,
+      ),
+      executablePath:
+        process.env.MCP_BROWSER_EXECUTABLE_PATH ??
+        (typeof fileBrowser.executablePath === 'string' ? fileBrowser.executablePath.trim() : ''),
+      headless: parseBooleanEnv(
+        process.env.MCP_BROWSER_HEADLESS,
+        typeof fileBrowser.headless === 'boolean' ? fileBrowser.headless : true,
+      ),
+      defaultViewportWidth: parseNumberEnv(
+        process.env.MCP_BROWSER_VIEWPORT_WIDTH,
+        typeof fileBrowser.defaultViewportWidth === 'number' &&
+          fileBrowser.defaultViewportWidth >= 320
+          ? fileBrowser.defaultViewportWidth
+          : 1440,
+      ),
+      defaultViewportHeight: parseNumberEnv(
+        process.env.MCP_BROWSER_VIEWPORT_HEIGHT,
+        typeof fileBrowser.defaultViewportHeight === 'number' &&
+          fileBrowser.defaultViewportHeight >= 240
+          ? fileBrowser.defaultViewportHeight
+          : 900,
+      ),
+      defaultTimeoutMs: parseNumberEnv(
+        process.env.MCP_BROWSER_TIMEOUT_MS,
+        typeof fileBrowser.defaultTimeoutMs === 'number' && fileBrowser.defaultTimeoutMs >= 1000
+          ? fileBrowser.defaultTimeoutMs
+          : 30000,
+      ),
+      cdpUrl:
+        process.env.MCP_BROWSER_CDP_URL ??
+        (typeof fileBrowser.cdpUrl === 'string' ? fileBrowser.cdpUrl.trim() : ''),
+    },
     audit: {
       enabled: parseBooleanEnv(
         process.env.MCP_AUDIT_ENABLED,
@@ -931,6 +977,7 @@ export interface ConfigPatch {
   antigravity?: Partial<McpConfig['antigravity']>;
   network?: Partial<McpConfig['network']>;
   clipboard?: Partial<McpConfig['clipboard']>;
+  browser?: Partial<McpConfig['browser']>;
   audit?: Partial<McpConfig['audit']>;
   ui?: Partial<McpConfig['ui']>;
   tunnel?: {
@@ -1127,6 +1174,14 @@ export class ConfigStore {
         ...this.current.clipboard,
         ...patch.clipboard,
       },
+      browser: {
+        ...this.current.browser,
+        ...patch.browser,
+        ...(patch.browser?.executablePath !== undefined
+          ? { executablePath: patch.browser.executablePath.trim() }
+          : {}),
+        ...(patch.browser?.cdpUrl !== undefined ? { cdpUrl: patch.browser.cdpUrl.trim() } : {}),
+      },
       audit: {
         ...this.current.audit,
         ...patch.audit,
@@ -1198,6 +1253,7 @@ export class ConfigStore {
       antigravity: this.current.antigravity,
       network: this.current.network,
       clipboard: this.current.clipboard,
+      browser: this.current.browser,
       audit: this.current.audit,
       ui: this.current.ui,
       tunnel: {
@@ -1250,6 +1306,7 @@ export class ConfigStore {
     const fileAntigravity = (cfg.antigravity ?? {}) as Record<string, unknown>;
     const fileNetwork = (cfg.network ?? {}) as Record<string, unknown>;
     const fileClipboard = (cfg.clipboard ?? {}) as Record<string, unknown>;
+    const fileBrowser = (cfg.browser ?? {}) as Record<string, unknown>;
     const fileAudit = (cfg.audit ?? {}) as Record<string, unknown>;
     const fileUi = (cfg.ui ?? {}) as Record<string, unknown>;
     const fileTunnel = (cfg.tunnel ?? {}) as Record<string, unknown>;
@@ -1383,6 +1440,25 @@ export class ConfigStore {
       },
       clipboard: {
         ...(typeof fileClipboard.enabled === 'boolean' ? { enabled: fileClipboard.enabled } : {}),
+      },
+      browser: {
+        ...(typeof fileBrowser.enabled === 'boolean' ? { enabled: fileBrowser.enabled } : {}),
+        ...(typeof fileBrowser.executablePath === 'string'
+          ? { executablePath: fileBrowser.executablePath.trim() }
+          : {}),
+        ...(typeof fileBrowser.headless === 'boolean' ? { headless: fileBrowser.headless } : {}),
+        ...(typeof fileBrowser.defaultViewportWidth === 'number' &&
+        fileBrowser.defaultViewportWidth >= 320
+          ? { defaultViewportWidth: fileBrowser.defaultViewportWidth }
+          : {}),
+        ...(typeof fileBrowser.defaultViewportHeight === 'number' &&
+        fileBrowser.defaultViewportHeight >= 240
+          ? { defaultViewportHeight: fileBrowser.defaultViewportHeight }
+          : {}),
+        ...(typeof fileBrowser.defaultTimeoutMs === 'number' && fileBrowser.defaultTimeoutMs >= 1000
+          ? { defaultTimeoutMs: fileBrowser.defaultTimeoutMs }
+          : {}),
+        ...(typeof fileBrowser.cdpUrl === 'string' ? { cdpUrl: fileBrowser.cdpUrl.trim() } : {}),
       },
       audit: {
         ...(typeof fileAudit.enabled === 'boolean' ? { enabled: fileAudit.enabled } : {}),

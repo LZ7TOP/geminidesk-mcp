@@ -1,6 +1,6 @@
 import type { SanitizedConfig } from '../../types';
 
-export type OpsTab = 'services' | 'git' | 'mysql' | 'apps';
+export type OpsTab = 'services' | 'git' | 'mysql' | 'apps' | 'browser';
 export type LaunchdAction = 'kickstart' | 'enable' | 'disable';
 
 export const LAUNCHD_ACTION_LABEL: Record<LaunchdAction, string> = {

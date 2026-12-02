@@ -80,6 +80,15 @@ export interface SanitizedConfig {
   clipboard?: {
     enabled: boolean;
   };
+  browser?: {
+    enabled: boolean;
+    executablePath: string;
+    headless: boolean;
+    defaultViewportWidth: number;
+    defaultViewportHeight: number;
+    defaultTimeoutMs: number;
+    cdpUrl: string;
+  };
   audit: {
     enabled: boolean;
     recordReads: boolean;
@@ -205,6 +214,7 @@ export interface ToolDescriptor {
     | 'network'
     | 'clipboard'
     | 'docker'
+    | 'browser'
     | 'system';
   auditCategory: 'read' | 'write' | 'delete' | 'exec' | 'control';
   params: ToolParamDescriptor[];

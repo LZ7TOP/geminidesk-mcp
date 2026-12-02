@@ -15,12 +15,12 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=000)](https://react.dev/)
 [![MCP SDK](https://img.shields.io/badge/MCP_SDK-1.24-4F46E5?logo=modelcontextprotocol&logoColor=white)](https://modelcontextprotocol.io)
-[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-77-4F46E5)](#全部-77-个-mcp-工具一览)
+[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-86-4F46E5)](#全部-86-个-mcp-工具一览)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux-0EA5E9)](#跨平台能力对比)
 [![License](https://img.shields.io/badge/License-MIT-10B981)](./LICENSE)
 [![GitHub](https://img.shields.io/badge/Repo-LZ7TOP%2Fgeminidesk--mcp-181717?logo=github&logoColor=white)](https://github.com/LZ7TOP/geminidesk-mcp)
 
-[核心亮点](#核心亮点) · [控制台一览](#web-控制台-8-大工作区) · [为什么选择](#为什么选择-geminidesk-mcp) · [系统架构](#系统架构) · [快速开始](#完整使用步骤) · [客户端接入](#客户端接入指南) · [工具清单](#全部-77-个-mcp-工具一览) · [安全模型](#安全模型) · [配置](#配置cli-参数与环境变量) · [FAQ](#常见问题-faq)
+[核心亮点](#核心亮点) · [控制台一览](#web-控制台-8-大工作区) · [为什么选择](#为什么选择-geminidesk-mcp) · [系统架构](#系统架构) · [快速开始](#完整使用步骤) · [客户端接入](#客户端接入指南) · [工具清单](#全部-86-个-mcp-工具一览) · [安全模型](#安全模型) · [配置](#配置cli-参数与环境变量) · [FAQ](#常见问题-faq)
 
 </div>
 
@@ -29,7 +29,7 @@
 ## 核心亮点
 
 - **专为 Gemini 与现代 AI Agent 设计**：原生兼容 **stdio**、**Streamable HTTP (`/mcp`)** 与 **Legacy SSE (`/sse` + `/messages`)** 三种 MCP 传输协议；内置**独立常驻保活公网隧道（重启不更换 MCP 地址）**，同时支持 **Cloudflare Tunnel（Quick / Zero Trust）**、**ngrok 静态域名** 与 **Tailscale Funnel**，一键启动与双协议自检。
-- **77 个开箱即用的本地系统与 AI 联动工具**：涵盖 AI 代码大纲 / 精确行号编辑 / 压缩归档与文件哈希（23）、终端命令与环境探测（2）、系统服务 / 进程 / 端口控制（9）、Git 仓库操作与 Stash 管理（7）、MySQL 多档案查询与备份（6）、常用软件探测与自定义预设（4）、网络请求 / 端口探活 / DNS / 网卡诊断（4）、剪贴板与桌面通知（3）、Docker 容器与镜像管理（4）、日志文件与安全审计（6），以及 **Antigravity 模型联动桥接（9）**——支持网页端 Gemini 直接指挥本机 Antigravity（`agy`）模型执行编码、重构、调试、切换官方模型、读取与压缩历史会话及更新 CLI。
+- **86 个开箱即用的本地系统与 AI 联动工具**：涵盖 AI 代码大纲 / 精确行号编辑 / 压缩归档与文件哈希（23）、终端命令与环境探测（2）、系统服务 / 进程 / 端口控制（9）、Git 仓库操作与 Stash 管理（7）、MySQL 多档案查询与备份（6）、常用软件探测与自定义预设（4）、网络请求 / 端口探活 / DNS / 网卡诊断（4）、剪贴板与桌面通知（3）、Docker 容器与镜像管理（4）、零依赖 Chrome/Edge CDP 浏览器控制与项目运行巡检/截图（9）、日志文件与安全审计（6），以及 **Antigravity 模型联动桥接（9）**——支持网页端 Gemini 直接指挥本机 Antigravity（`agy`）模型执行编码、重构、调试、切换官方模型、读取与压缩历史会话及更新 CLI。
 - **全新 Antigravity 模型协同工作台（Obsidian Prism 风格）**：独立一屏无溢出协同界面，支持 4 套光学配色主题、官方品牌图标、流式 Markdown & Mermaid 流程图渲染、实时思考与工具执行时间线、多轮连续对话、CLI + IDE 双库历史读取与内联重命名、动态上下文水位与一键压缩、回复折叠，以及 MCP / 控制台调用记录持久化与详情弹窗。
 - **macOS / Windows 10+ / Linux 全平台原生适配**：自动切换各平台底层实现（`launchctl` / `Get-Service` / `systemctl`、`lsof` / `netstat`、`zip` / PowerShell `Compress-Archive`、`brew` / `winget`），一套代码三端无缝运行。
 - **现代化 8 大工作区模块化 Web 控制台**：基于 **React 19 + Vite 8 + Tailwind CSS 4 + xterm.js 6** 构建，全面按页面拆分模块化架构（`pages/` + `layouts/` + `components/ui/`），内置项目检查更新与一键更新、交互式面包屑、`Cmd+K` 全局命令面板与三态深浅主题。
@@ -61,10 +61,10 @@
 |                                          <img src="./docs/screenshots/logs-audit.webp" alt="日志审计" />                                           |                                 <img src="./docs/screenshots/config-mysql.webp" alt="软件配置" />                                  |
 | 实时运行日志 SSE 流（级别筛选 / 暂停 / 清空）· 操作审计统计表格与**完整不截断审计详情弹窗**（翻页与一键复制 JSON）· 本地 `.log` 文件扫描预览与清理 | 可视化管理 MySQL 多连接档案（密码脱敏）· Git 路径与本机工具探测 · 软件快捷预设增删改 · 终端 / 文件 / 审计运行参数 · 配置热更新说明 |
 
-|                                                      接入设置                                                      |                                       协议自检与工具调试                                       |
-| :----------------------------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------: |
-|                        <img src="./docs/screenshots/settings-cloud.webp" alt="接入设置" />                         |             <img src="./docs/screenshots/settings-tools.webp" alt="工具调试台" />              |
-| 守护服务与 Cloudflare 隧道管理 · 双协议连通性自检 · `stdio` / HTTP 客户端配置一键导出 · 权限模式与黑白名单策略编辑 | 77 个工具在线调试台：分类筛选 · 实时搜索 · 参数 Schema 与示例 JSON 一键填充 · 结构化输出与复制 |
+|                                                      接入设置                                                      |                                        协议自检与工具调试                                        |
+| :----------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------: |
+|                        <img src="./docs/screenshots/settings-cloud.webp" alt="接入设置" />                         |              <img src="./docs/screenshots/settings-tools.webp" alt="工具调试台" />               |
+| 守护服务与 Cloudflare 隧道管理 · 双协议连通性自检 · `stdio` / HTTP 客户端配置一键导出 · 权限模式与黑白名单策略编辑 | 86 个工具在线调试台：分类筛选 · 实时搜索 · 参数 Schema 与示例 JSON 一键填充 · 截图内联预览与复制 |
 
 全局体验细节：`Cmd+K` / `Ctrl+K` 全局命令面板、浅色 / 深色 / 跟随系统三态外观、可点击头部面包屑、全站自定义细滚动条、统一风格的可搜索下拉选择器，以及针对手机与平板的自适应抽屉导航。
 
@@ -119,15 +119,15 @@
 
 ## 为什么选择 GeminiDesk MCP
 
-| 对比维度               | GeminiDesk MCP                                                                           | 官方 filesystem MCP     | 手写 SSH / 脚本方案   | 远程云端沙箱    |
-| ---------------------- | ---------------------------------------------------------------------------------------- | ----------------------- | --------------------- | --------------- |
-| 网页端 Gemini 直连本机 | ✅ 内置 HTTPS 隧道 + 鉴权，一键启动 / 关闭                                               | ❌ 仅 stdio / 本地 HTTP | ❌ 需自行搭建内网穿透 | ⚠️ 需上传代码   |
-| 工具覆盖面             | ✅ 77 个：文件 / 终端 / 服务 / Git / MySQL / 网络 / 剪贴板 / Docker / Antigravity / 审计 | ⚠️ 以文件读写为主       | ⚠️ 按需拼装、难以复用 | ⚠️ 仅沙箱内     |
-| 可视化控制台           | ✅ 7 大工作区 + 工具调试台 + 移动端适配                                                  | ❌ 无                   | ❌ 无                 | ⚠️ 平台自带     |
-| 权限与审计             | ✅ full / restricted 双模式 · 黑白名单 · 危险命令拦截 · 分类审计                         | ⚠️ 基础目录限制         | ❌ 需自行实现         | ⚠️ 平台托管     |
-| AI 代码导航            | ✅ 符号大纲 + 精确行号读写 / 批量编辑 / 多处替换                                         | ⚠️ 基础读写             | ❌ 无                 | ⚠️ 无           |
-| 数据驻留               | ✅ 全部在本机执行，配置与日志仅存本地                                                    | ✅ 本机                 | ✅ 本机               | ❌ 代码需上传   |
-| 跨平台                 | ✅ macOS / Windows / Linux 自动适配                                                      | ✅ 三端                 | ⚠️ 取决于脚本         | ❌ 通常仅 Linux |
+| 对比维度               | GeminiDesk MCP                                                                                    | 官方 filesystem MCP     | 手写 SSH / 脚本方案   | 远程云端沙箱    |
+| ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------- | --------------------- | --------------- |
+| 网页端 Gemini 直连本机 | ✅ 内置 HTTPS 隧道 + 鉴权，一键启动 / 关闭                                                        | ❌ 仅 stdio / 本地 HTTP | ❌ 需自行搭建内网穿透 | ⚠️ 需上传代码   |
+| 工具覆盖面             | ✅ 86 个：文件 / 终端 / 服务 / Git / MySQL / 网络 / 剪贴板 / Docker / 浏览器 / Antigravity / 审计 | ⚠️ 以文件读写为主       | ⚠️ 按需拼装、难以复用 | ⚠️ 仅沙箱内     |
+| 可视化控制台           | ✅ 7 大工作区 + 工具调试台 + 移动端适配                                                           | ❌ 无                   | ❌ 无                 | ⚠️ 平台自带     |
+| 权限与审计             | ✅ full / restricted 双模式 · 黑白名单 · 危险命令拦截 · 分类审计                                  | ⚠️ 基础目录限制         | ❌ 需自行实现         | ⚠️ 平台托管     |
+| AI 代码导航            | ✅ 符号大纲 + 精确行号读写 / 批量编辑 / 多处替换                                                  | ⚠️ 基础读写             | ❌ 无                 | ⚠️ 无           |
+| 数据驻留               | ✅ 全部在本机执行，配置与日志仅存本地                                                             | ✅ 本机                 | ✅ 本机               | ❌ 代码需上传   |
+| 跨平台                 | ✅ macOS / Windows / Linux 自动适配                                                               | ✅ 三端                 | ⚠️ 取决于脚本         | ❌ 通常仅 Linux |
 
 ---
 
@@ -150,7 +150,7 @@ flowchart LR
 
   subgraph Core["GeminiDesk MCP 核心服务 (Node.js + TypeScript)"]
     Security["安全策略与鉴权 (Bearer / realpath / 黑白名单)"]
-    Registry["统一 ToolRegistry (77 个 MCP 工具)"]
+    Registry["统一 ToolRegistry (86 个 MCP 工具)"]
     Audit["分类审计与实时运行日志 (JSONL + SSE)"]
     Config["ConfigStore 热更新与跨进程同步"]
   end
@@ -326,10 +326,10 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 
 ---
 
-## 全部 77 个 MCP 工具一览
+## 全部 86 个 MCP 工具一览
 
 <details>
-<summary>点击展开完整工具清单（按 11 个分类、12 个工具模块组织，共 77 个本地系统与 AI 联动工具）</summary>
+<summary>点击展开完整工具清单（按 12 个分类、13 个工具模块组织，共 86 个本地系统与 AI 联动工具）</summary>
 
 ### 文件系统与 AI 代码导航（23 个）
 
@@ -449,6 +449,20 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 | `docker_container_exec`  | 在运行中的 Docker 容器内执行指定命令               |
 | `docker_list_images`     | 列出本机 Docker 镜像仓库、Tag、ID 与体积占用       |
 
+### 浏览器控制与项目运行巡检（9 个）
+
+| 工具                       | 说明                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------- |
+| `browser_status`           | 探测本机 Chrome / Edge / Chromium，查看当前浏览器会话、标签页与错误统计                            |
+| `browser_open`             | 启动无头/有头浏览器或连接已有 CDP 调试端口，并打开指定项目网址                                     |
+| `browser_inspect`          | 一键巡检项目运行健康：页面内容、Vite/Webpack/Next 错误浮层、Console 报错、JS 异常与失败网络请求    |
+| `browser_screenshot`       | 截取视口 / 完整长页（`fullPage`）/ CSS 选择器区域截图（支持 PNG/JPEG/WebP 与本地保存、返回图像块） |
+| `browser_interact`         | 控制页面执行点击、表单输入（兼容 React/Vue 受控组件）、按键、下拉选择、悬停、滚动与等待元素        |
+| `browser_evaluate`         | 在活动页面上下文执行 JavaScript 表达式并返回序列化结果                                             |
+| `browser_console_logs`     | 读取或清空浏览器捕获的 Console 日志与未捕获 JS 异常堆栈                                            |
+| `browser_network_requests` | 读取或清空浏览器发出的网络请求列表与失败/4xx/5xx 诊断详情                                          |
+| `browser_close`            | 关闭指定标签页或彻底退出托管浏览器进程并清理临时目录                                               |
+
 </details>
 
 ---
@@ -487,13 +501,13 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 
 ### 常用环境变量
 
-| 分类         | 环境变量                                                                                                                                                                                                                                                             |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 基础与安全   | `MCP_TRANSPORT`、`MCP_ACCESS_MODE`、`MCP_CONFIG_PATH`、`MCP_ALLOWED_ROOTS`、`MCP_BLOCKED_PATHS`、`MCP_ALLOW_CONFIG_UPDATE`                                                                                                                                           |
-| HTTP 与鉴权  | `MCP_HTTP_HOST`、`MCP_HTTP_PORT`、`MCP_HTTP_PATH`、`MCP_HTTP_AUTH_TOKEN`、`MCP_HTTP_ALLOW_QUERY_TOKEN`、`MCP_HTTP_STATELESS`                                                                                                                                         |
-| 隧道与控制台 | `MCP_UI_ENABLED`、`MCP_UI_TITLE`、`MCP_UI_REQUIRE_CONFIRM`、`MCP_PUBLIC_URL`、`MCP_CLOUDFLARE_TOKEN`、`MCP_AUTO_TUNNEL`                                                                                                                                              |
-| 模块开关     | `MCP_FS_READ/WRITE/DELETE/CHMOD/CHOWN/MAX_READ_BYTES/MAX_WRITE_BYTES`、`MCP_TERMINAL_ENABLED/TIMEOUT_MS/MAX_OUTPUT_BYTES`、`MCP_SERVICES_ENABLED/MANAGE`、`MCP_GIT_ENABLED`、`MCP_MYSQL_ENABLED`、`MCP_APPS_ENABLED`、`MCP_NETWORK_ENABLED`、`MCP_CLIPBOARD_ENABLED` |
-| MySQL 与审计 | `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_DATABASE`、`MCP_AUDIT_ENABLED`、`MCP_AUDIT_RECORD_READS`、`MCP_AUDIT_MAX_ENTRIES`、`MCP_AUDIT_PERSIST`、`MCP_AUDIT_LOG_FILE`、`MCP_AUDIT_RETENTION_DAYS`                                          |
+| 分类         | 环境变量                                                                                                                                                                                                                                                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 基础与安全   | `MCP_TRANSPORT`、`MCP_ACCESS_MODE`、`MCP_CONFIG_PATH`、`MCP_ALLOWED_ROOTS`、`MCP_BLOCKED_PATHS`、`MCP_ALLOW_CONFIG_UPDATE`                                                                                                                                                                                                   |
+| HTTP 与鉴权  | `MCP_HTTP_HOST`、`MCP_HTTP_PORT`、`MCP_HTTP_PATH`、`MCP_HTTP_AUTH_TOKEN`、`MCP_HTTP_ALLOW_QUERY_TOKEN`、`MCP_HTTP_STATELESS`                                                                                                                                                                                                 |
+| 隧道与控制台 | `MCP_UI_ENABLED`、`MCP_UI_TITLE`、`MCP_UI_REQUIRE_CONFIRM`、`MCP_PUBLIC_URL`、`MCP_CLOUDFLARE_TOKEN`、`MCP_AUTO_TUNNEL`                                                                                                                                                                                                      |
+| 模块开关     | `MCP_FS_READ/WRITE/DELETE/CHMOD/CHOWN/MAX_READ_BYTES/MAX_WRITE_BYTES`、`MCP_TERMINAL_ENABLED/TIMEOUT_MS/MAX_OUTPUT_BYTES`、`MCP_SERVICES_ENABLED/MANAGE`、`MCP_GIT_ENABLED`、`MCP_MYSQL_ENABLED`、`MCP_APPS_ENABLED`、`MCP_NETWORK_ENABLED`、`MCP_CLIPBOARD_ENABLED`、`MCP_BROWSER_ENABLED/EXECUTABLE_PATH/HEADLESS/CDP_URL` |
+| MySQL 与审计 | `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_DATABASE`、`MCP_AUDIT_ENABLED`、`MCP_AUDIT_RECORD_READS`、`MCP_AUDIT_MAX_ENTRIES`、`MCP_AUDIT_PERSIST`、`MCP_AUDIT_LOG_FILE`、`MCP_AUDIT_RETENTION_DAYS`                                                                                                  |
 
 ---
 
@@ -585,7 +599,7 @@ node scripts/capture-screenshots.mjs --base-url http://127.0.0.1:3100
 │   ├── config.ts               # 配置加载、跨平台可执行文件探测、ConfigStore 热更新与监听
 │   ├── index.ts                # stdio / Streamable HTTP / Legacy SSE 入口、REST API 与 Daemon CLI
 │   ├── server.ts               # McpServer 与 ToolRegistry 装配工厂
-│   ├── tools/                  # 12 个工具模块，共注册 77 个 MCP 工具
+│   ├── tools/                  # 13 个工具模块，共注册 86 个 MCP 工具
 │   │   ├── filesystem.ts       # 文件读写、代码大纲、行号编辑、压缩归档、哈希与搜索（23）
 │   │   ├── terminal.ts         # 终端执行与系统环境探测（2）
 │   │   ├── services.ts         # 跨平台系统服务、进程、端口与开发服务控制（9）
@@ -595,10 +609,11 @@ node scripts/capture-screenshots.mjs --base-url http://127.0.0.1:3100
 │   │   ├── network.ts          # HTTP 请求、TCP 端口探活、DNS 解析与网卡信息（4）
 │   │   ├── clipboard.ts        # 跨平台剪贴板读写与桌面通知（3）
 │   │   ├── docker.ts           # Docker 容器列表、日志、执行与镜像查询（4）
+│   │   ├── browser.ts          # 零依赖 CDP 浏览器控制、项目运行巡检与页面截图（9）
 │   │   ├── logs.ts             # 本地日志文件扫描与批量清理（2）
 │   │   ├── system.ts           # 运行时策略热更新与操作审计日志（4）
 │   │   └── antigravity.ts      # Antigravity 模型协同、多轮历史、压缩与 CLI 管理（9）
-│   └── utils/                  # 审计持久化、代码大纲、守护服务、流式执行、实时日志、安全校验、常驻隧道与自动更新
+│   └── utils/                  # 审计持久化、CDP 浏览器管理、代码大纲、守护服务、流式执行、实时日志、安全校验、常驻隧道与自动更新
 ├── web/
 │   ├── index.html              # Web 控制台入口
 │   ├── public/favicon.svg      # 品牌 SVG Logo
