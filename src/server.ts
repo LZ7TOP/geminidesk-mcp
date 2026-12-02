@@ -43,7 +43,7 @@ export function createMcpServerBundle(configStore: ConfigStore, audit: AuditLogg
   const server = new McpServer({
     name: 'geminidesk-mcp',
     title: 'GeminiDesk MCP',
-    version: '1.5.0',
+    version: '1.6.0',
     description:
       'Cross-platform local system management MCP server & visual Web Console built for Gemini and AI agents',
     ...(cleanOrigin && /^https?:\/\//i.test(cleanOrigin) ? { websiteUrl: cleanOrigin } : {}),

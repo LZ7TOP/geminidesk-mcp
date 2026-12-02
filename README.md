@@ -10,7 +10,7 @@
 
 <br/>
 
-[![Version](https://img.shields.io/badge/Release-v1.5.0-6366F1)](https://github.com/LZ7TOP/geminidesk-mcp/releases)
+[![Version](https://img.shields.io/badge/Release-v1.6.0-6366F1)](https://github.com/LZ7TOP/geminidesk-mcp/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=000)](https://react.dev/)

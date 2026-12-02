@@ -136,7 +136,7 @@ async function runMcpSelfTest(cfg: McpConfig) {
   const transport = new StreamableHTTPClientTransport(new URL(localMcpUrl), {
     requestInit: { headers },
   });
-  const client = new Client({ name: 'local-selftest', version: '1.5.0' });
+  const client = new Client({ name: 'local-selftest', version: '1.6.0' });
   await client.connect(transport);
   const listRes = await client.listTools();
   await transport.terminateSession().catch(() => {});
@@ -658,7 +658,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         const tunnelStatus = tunnelManager.getStatus();
         sendJson(res, 200, {
           status: 'ok',
-          version: '1.5.0',
+          version: '1.6.0',
           transports: ['streamable-http', 'sse'],
           endpoints: {
             streamableHttp: cfg.http.path,
