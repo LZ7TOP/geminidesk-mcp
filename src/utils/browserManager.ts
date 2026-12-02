@@ -52,6 +52,7 @@ export interface BrowserPageTarget {
 export interface BrowserStatusSnapshot {
   detected: DetectedBrowser[];
   defaultExecutable: string | null;
+  activeCdpEndpoints: Array<{ source: string; cdpUrl: string; browser?: string }>;
   running: boolean;
   connected: boolean;
   mode: 'managed' | 'attached' | 'idle';
@@ -174,6 +175,57 @@ export function detectBrowserBinaries(explicitPath?: string): {
     defaultExecutable: candidates[0]?.path ?? null,
     detected: candidates,
   };
+}
+
+export async function detectActiveCdpEndpoints(): Promise<
+  Array<{ source: string; cdpUrl: string; browser?: string }>
+> {
+  const endpoints: Array<{ source: string; cdpUrl: string; browser?: string }> = [];
+  const seen = new Set<string>();
+
+  const probeHttp = async (source: string, baseUrl: string) => {
+    const clean = baseUrl.replace(/\/+$/, '');
+    if (seen.has(clean)) return;
+    try {
+      const res = await fetch(`${clean}/json/version`, { signal: AbortSignal.timeout(500) });
+      if (!res.ok) return;
+      const info = (await res.json()) as { Browser?: string };
+      seen.add(clean);
+      endpoints.push({ source, cdpUrl: clean, browser: info.Browser });
+    } catch {
+      // not reachable
+    }
+  };
+
+  if (process.platform === 'win32') {
+    const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const portFiles: Array<[string, string]> = [
+      [
+        'Chrome DevToolsActivePort',
+        path.join(localApp, 'Google', 'Chrome', 'User Data', 'DevToolsActivePort'),
+      ],
+      [
+        'Edge DevToolsActivePort',
+        path.join(localApp, 'Microsoft', 'Edge', 'User Data', 'DevToolsActivePort'),
+      ],
+    ];
+    for (const [label, file] of portFiles) {
+      try {
+        if (fsSync.existsSync(file)) {
+          const firstLine = fsSync.readFileSync(file, 'utf8').split(/\r?\n/)[0]?.trim();
+          const portNum = Number(firstLine);
+          if (Number.isInteger(portNum) && portNum > 0 && portNum < 65536) {
+            await probeHttp(label, `http://127.0.0.1:${portNum}`);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  await probeHttp('Default CDP Port 9222', 'http://127.0.0.1:9222');
+  return endpoints;
 }
 
 class CdpClient {
@@ -375,6 +427,7 @@ class BrowserManager {
   private baseHttpUrl: string | null = null;
   private executablePath: string | null = null;
   private userDataDir: string | null = null;
+  private isTempProfile = true;
   private headless = true;
   private activeTargetId: string | null = null;
   private client: CdpClient | null = null;
@@ -663,6 +716,7 @@ class BrowserManager {
     executablePath?: string;
     headless?: boolean;
     cdpUrl?: string;
+    persistentProfile?: boolean;
     width?: number;
     height?: number;
     newTab?: boolean;
@@ -683,10 +737,15 @@ class BrowserManager {
     const wantsAttach = Boolean(opts?.cdpUrl?.trim());
     const wantsHeadlessChange =
       opts?.headless !== undefined && this.mode === 'managed' && opts.headless !== this.headless;
+    const wantsProfileChange =
+      opts?.persistentProfile !== undefined &&
+      this.mode === 'managed' &&
+      opts.persistentProfile === this.isTempProfile;
 
     if (
       (wantsAttach && opts?.cdpUrl?.trim().replace(/\/+$/, '') !== this.baseHttpUrl) ||
-      wantsHeadlessChange
+      wantsHeadlessChange ||
+      wantsProfileChange
     ) {
       await this.close();
     }
@@ -722,7 +781,13 @@ class BrowserManager {
     }
 
     const debugPort = await getFreePort();
-    const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'geminidesk-browser-'));
+    const usePersistent = Boolean(opts?.persistentProfile);
+    const userDataDir = usePersistent
+      ? path.join(os.homedir(), '.local-system-mcp', 'browser-profile')
+      : await fs.mkdtemp(path.join(os.tmpdir(), 'geminidesk-browser-'));
+    if (usePersistent) {
+      await fs.mkdir(userDataDir, { recursive: true });
+    }
     const headless = opts?.headless ?? true;
 
     const launchArgs = [
@@ -751,6 +816,7 @@ class BrowserManager {
     this.headless = headless;
     this.executablePath = defaultExecutable;
     this.userDataDir = userDataDir;
+    this.isTempProfile = !usePersistent;
     this.baseHttpUrl = `http://127.0.0.1:${debugPort}`;
 
     child.once('exit', () => {
@@ -786,8 +852,11 @@ class BrowserManager {
   }
 
   async getStatus(explicitExecutable?: string): Promise<BrowserStatusSnapshot> {
-    const detectedInfo = detectBrowserBinaries(explicitExecutable);
-    const alive = await this.isAlive();
+    const [detectedInfo, activeCdpEndpoints, alive] = await Promise.all([
+      Promise.resolve(detectBrowserBinaries(explicitExecutable)),
+      detectActiveCdpEndpoints(),
+      this.isAlive(),
+    ]);
     let pages: BrowserPageTarget[] = [];
     if (alive) {
       try {
@@ -811,6 +880,7 @@ class BrowserManager {
     return {
       detected: detectedInfo.detected,
       defaultExecutable: detectedInfo.defaultExecutable,
+      activeCdpEndpoints,
       running: alive,
       connected: Boolean(this.client?.isOpen()),
       mode: alive ? this.mode : 'idle',
@@ -836,6 +906,8 @@ class BrowserManager {
     executablePath?: string;
     headless?: boolean;
     cdpUrl?: string;
+    persistentProfile?: boolean;
+    targetId?: string;
     width?: number;
     height?: number;
     waitAfterMs?: number;
@@ -860,6 +932,8 @@ class BrowserManager {
       executablePath: opts.executablePath,
       headless: opts.headless,
       cdpUrl: opts.cdpUrl,
+      persistentProfile: opts.persistentProfile,
+      targetId: opts.targetId,
       width: opts.width,
       height: opts.height,
       newTab: opts.newTab,
@@ -924,6 +998,8 @@ class BrowserManager {
     executablePath?: string;
     headless?: boolean;
     cdpUrl?: string;
+    persistentProfile?: boolean;
+    targetId?: string;
     maxTextLength?: number;
     maxLogs?: number;
     maxRequests?: number;
@@ -935,12 +1011,16 @@ class BrowserManager {
         executablePath: opts.executablePath,
         headless: opts.headless,
         cdpUrl: opts.cdpUrl,
+        persistentProfile: opts.persistentProfile,
+        targetId: opts.targetId,
       });
     }
     const client = await this.ensureSession({
       executablePath: opts?.executablePath,
       headless: opts?.headless,
       cdpUrl: opts?.cdpUrl,
+      persistentProfile: opts?.persistentProfile,
+      targetId: opts?.targetId,
     });
 
     const maxText = Math.max(500, Math.min(20_000, opts?.maxTextLength ?? 4000));
@@ -1050,6 +1130,8 @@ class BrowserManager {
     executablePath?: string;
     headless?: boolean;
     cdpUrl?: string;
+    persistentProfile?: boolean;
+    targetId?: string;
     fullPage?: boolean;
     selector?: string;
     format?: 'png' | 'jpeg' | 'webp';
@@ -1067,18 +1149,27 @@ class BrowserManager {
     title: string;
     savedPath?: string;
   }> {
+    if (!opts?.url?.trim() && !opts?.cdpUrl?.trim() && !(await this.isAlive())) {
+      throw new Error(
+        'No active CDP browser session is open. Pass `url` to browser_screenshot / call browser_open first, or call `desktop_screenshot` to capture an already-open desktop Chrome/Edge window.',
+      );
+    }
     if (opts?.url?.trim()) {
       await this.openUrl({
         url: opts.url,
         executablePath: opts.executablePath,
         headless: opts.headless,
         cdpUrl: opts.cdpUrl,
+        persistentProfile: opts.persistentProfile,
+        targetId: opts.targetId,
       });
     }
     const client = await this.ensureSession({
       executablePath: opts?.executablePath,
       headless: opts?.headless,
       cdpUrl: opts?.cdpUrl,
+      persistentProfile: opts?.persistentProfile,
+      targetId: opts?.targetId,
     });
 
     const format = opts?.format ?? 'png';
@@ -1526,8 +1617,10 @@ class BrowserManager {
     }
 
     const dir = this.userDataDir;
+    const shouldRemoveTempDir = this.isTempProfile;
     this.userDataDir = null;
-    if (dir) {
+    this.isTempProfile = true;
+    if (dir && shouldRemoveTempDir) {
       await sleep(150);
       await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     }

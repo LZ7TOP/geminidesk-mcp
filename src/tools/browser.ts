@@ -1,6 +1,8 @@
+import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ConfigStore } from '../config.js';
+import { artifactStore, getDefaultScreenshotsDir } from '../utils/artifactStore.js';
 import { browserManager } from '../utils/browserManager.js';
 import {
   assertFeatureEnabled,
@@ -75,6 +77,14 @@ export function registerBrowserTools(
           .default(800)
           .describe('页面加载完成后额外等待渲染的毫秒数（默认 800）'),
         newTab: z.boolean().optional().default(false).describe('是否新建标签页打开'),
+        targetId: z.string().optional().describe('可选：切换到 browser_status 返回的指定标签页 ID'),
+        persistentProfile: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe(
+            '是否使用持久化浏览器配置目录（保留登录态 Cookie，推荐配合 headless=false 使用）',
+          ),
         clearLogs: z
           .boolean()
           .optional()
@@ -82,7 +92,18 @@ export function registerBrowserTools(
           .describe('打开前是否清空此前累计的控制台与网络日志'),
       },
     },
-    async ({ url, headless, cdpUrl, width, height, waitAfterMs, newTab, clearLogs }) => {
+    async ({
+      url,
+      headless,
+      cdpUrl,
+      width,
+      height,
+      waitAfterMs,
+      newTab,
+      targetId,
+      persistentProfile,
+      clearLogs,
+    }) => {
       try {
         const cfg = ensureEnabled();
         const res = await browserManager.openUrl({
@@ -94,6 +115,8 @@ export function registerBrowserTools(
           height: height ?? cfg.browser.defaultViewportHeight,
           waitAfterMs,
           newTab,
+          targetId,
+          persistentProfile,
           clearLogs,
           timeoutMs: cfg.browser.defaultTimeoutMs,
         });
@@ -145,7 +168,12 @@ export function registerBrowserTools(
         if (!includeScreenshot) {
           return formatJsonResult(report);
         }
-        const shot = await browserManager.screenshot({ format: 'png' });
+        const autoSavePath = path.join(getDefaultScreenshotsDir(), `inspect-${Date.now()}.png`);
+        const shot = await browserManager.screenshot({ format: 'png', savePath: autoSavePath });
+        const artifact = await artifactStore.registerFile(autoSavePath, {
+          mimeType: shot.mimeType,
+          disposition: 'inline',
+        });
         return {
           content: [
             {
@@ -158,6 +186,12 @@ export function registerBrowserTools(
                     bytes: shot.bytes,
                     width: shot.width,
                     height: shot.height,
+                    savedPath: shot.savedPath,
+                    localUrl: artifact.localUrl,
+                    publicUrl: artifact.publicUrl,
+                    url: artifact.url,
+                    downloadUrl: artifact.downloadUrl,
+                    markdownImage: artifact.markdownImage,
                   },
                 },
                 null,
@@ -183,13 +217,14 @@ export function registerBrowserTools(
       name: 'browser_screenshot',
       title: 'Capture Browser Screenshot',
       description:
-        '对当前浏览器页面（或指定 URL）进行截图，支持全页截图（fullPage）、指定 CSS 元素截图及保存到本地文件，并在返回值中附带可直接查看的图像内容块。',
+        '对当前浏览器页面（或指定 URL）进行截图，默认自动保存至本地并生成临时 HTTP/HTTPS 访问链接（可直接给网页端 AI 查看或下载），同时附带 MCP 图像内容块；若需截取桌面已打开的普通 Chrome 窗口请使用 desktop_screenshot。',
       category: 'browser',
       auditCategory: 'read',
       inputSchema: {
-        url: z.string().optional().describe('可选：先打开该 URL 再截图；留空则截取当前页面'),
+        url: z.string().optional().describe('可选：先打开该 URL 再截图；留空则截取当前活动页面'),
         fullPage: z.boolean().optional().default(false).describe('是否截取完整可滚动长页面'),
         selector: z.string().optional().describe('可选：仅截取匹配该 CSS 选择器的区域'),
+        targetId: z.string().optional().describe('可选：截取 browser_status 中的指定标签页 ID'),
         format: z
           .enum(['png', 'jpeg', 'webp'])
           .optional()
@@ -206,45 +241,64 @@ export function registerBrowserTools(
         savePath: z
           .string()
           .optional()
-          .describe('可选：将截图同步保存到本地路径（受 allowedRoots 安全策略校验）'),
+          .describe('可选：自定义保存路径（留空则自动保存到 ~/.local-system-mcp/screenshots/）'),
+        includeBase64: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe(
+            '是否在 MCP 返回中附带原生 base64 image 块（网页端若无法解析图片块可仅读取 URL）',
+          ),
       },
     },
-    async ({ url, fullPage, selector, format, quality, savePath }) => {
+    async ({ url, fullPage, selector, targetId, format, quality, savePath, includeBase64 }) => {
       try {
         const cfg = ensureEnabled();
+        const ext = format === 'jpeg' ? 'jpg' : format;
         const resolvedSavePath = savePath?.trim()
           ? await resolveAuthorizedPath(savePath.trim(), cfg)
-          : undefined;
+          : path.join(getDefaultScreenshotsDir(), `browser-${Date.now()}.${ext}`);
         const shot = await browserManager.screenshot({
           url,
           executablePath: cfg.browser.executablePath,
           headless: cfg.browser.headless,
           cdpUrl: cfg.browser.cdpUrl,
+          targetId,
           fullPage,
           selector,
           format,
           quality,
           savePath: resolvedSavePath,
         });
+        const artifact = await artifactStore.registerFile(resolvedSavePath, {
+          mimeType: shot.mimeType,
+          disposition: 'inline',
+        });
+        const payload = {
+          pageUrl: shot.url,
+          title: shot.title,
+          mimeType: shot.mimeType,
+          bytes: shot.bytes,
+          width: shot.width,
+          height: shot.height,
+          fullPage: shot.fullPage,
+          ...(shot.selector ? { selector: shot.selector } : {}),
+          savedPath: shot.savedPath,
+          localUrl: artifact.localUrl,
+          publicUrl: artifact.publicUrl,
+          url: artifact.url,
+          downloadUrl: artifact.downloadUrl,
+          expiresAt: artifact.expiresAt,
+          markdownImage: artifact.markdownImage,
+        };
+        if (!includeBase64) {
+          return formatJsonResult(payload);
+        }
         return {
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                {
-                  url: shot.url,
-                  title: shot.title,
-                  mimeType: shot.mimeType,
-                  bytes: shot.bytes,
-                  width: shot.width,
-                  height: shot.height,
-                  fullPage: shot.fullPage,
-                  ...(shot.selector ? { selector: shot.selector } : {}),
-                  ...(shot.savedPath ? { savedPath: shot.savedPath } : {}),
-                },
-                null,
-                2,
-              ),
+              text: JSON.stringify(payload, null, 2),
             },
             {
               type: 'image',

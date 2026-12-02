@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { resolveExecutable, type ConfigStore } from '../config.js';
+import { artifactStore, getMimeTypeForFile, isImageMimeType } from '../utils/artifactStore.js';
 import { extractCodeOutline } from '../utils/codeOutline.js';
 import { runProcess } from '../utils/exec.js';
 import {
@@ -1788,6 +1789,149 @@ export function registerFilesystemTools(
           algorithm,
           sizeBytes: stat.size,
           hash,
+        });
+      } catch (error) {
+        return formatErrorResult(error);
+      }
+    },
+  );
+
+  registry.register(
+    server,
+    {
+      name: 'fs_read_image',
+      title: 'Read Local Image & Share Link',
+      description:
+        '读取本机图片文件，同时返回 MCP 原生图像内容块（image）与可直接查看/下载的临时 HTTP/HTTPS 访问链接。',
+      category: 'filesystem',
+      auditCategory: 'read',
+      inputSchema: {
+        path: z.string().min(1).describe('图片文件路径'),
+        includeBase64: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe('是否在 MCP 返回中附带原生 image 内容块'),
+        ttlMinutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(240)
+          .optional()
+          .default(30)
+          .describe('临时访问链接有效期（分钟，默认 30）'),
+      },
+    },
+    async ({ path: inputPath, includeBase64, ttlMinutes }) => {
+      try {
+        const config = configStore.get();
+        assertFeatureEnabled(config.filesystem.read, 'filesystem.read');
+        const targetPath = await resolveAuthorizedPath(inputPath, config);
+        const stat = await fs.stat(targetPath);
+        if (!stat.isFile()) {
+          throw new Error(`Path is not a regular file: ${targetPath}`);
+        }
+        if (stat.size > config.filesystem.maxReadBytes) {
+          throw new Error(
+            `Image size (${stat.size} bytes) exceeds filesystem.maxReadBytes (${config.filesystem.maxReadBytes}).`,
+          );
+        }
+
+        const mimeType = getMimeTypeForFile(targetPath);
+        if (!isImageMimeType(mimeType)) {
+          throw new Error(
+            `File does not appear to be a supported image (${mimeType}): ${targetPath}`,
+          );
+        }
+
+        const buf = await fs.readFile(targetPath);
+        const artifact = await artifactStore.registerFile(targetPath, {
+          mimeType,
+          disposition: 'inline',
+          ttlMinutes,
+        });
+
+        const payload = {
+          path: targetPath,
+          fileName: artifact.fileName,
+          mimeType,
+          bytes: stat.size,
+          localUrl: artifact.localUrl,
+          publicUrl: artifact.publicUrl,
+          url: artifact.url,
+          downloadUrl: artifact.downloadUrl,
+          expiresAt: artifact.expiresAt,
+          markdownImage: artifact.markdownImage,
+        };
+
+        if (!includeBase64) {
+          return formatJsonResult(payload);
+        }
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(payload, null, 2),
+            },
+            {
+              type: 'image',
+              data: buf.toString('base64'),
+              mimeType,
+            },
+          ],
+        };
+      } catch (error) {
+        return formatErrorResult(error);
+      }
+    },
+  );
+
+  registry.register(
+    server,
+    {
+      name: 'fs_share_file',
+      title: 'Generate Temporary File Download/Preview Link',
+      description:
+        '为任意已授权本地文件生成带签名 Token 的临时 HTTP/HTTPS 预览与下载链接，便于网页端 AI 客户端或用户直接打开下载本地文件。',
+      category: 'filesystem',
+      auditCategory: 'read',
+      inputSchema: {
+        path: z.string().min(1).describe('要生成下载/预览链接的本地文件路径'),
+        disposition: z
+          .enum(['inline', 'attachment'])
+          .optional()
+          .describe('浏览器打开方式：inline（在线预览）或 attachment（强制下载）'),
+        ttlMinutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(240)
+          .optional()
+          .default(30)
+          .describe('链接有效期（分钟，默认 30，最长 240）'),
+      },
+    },
+    async ({ path: inputPath, disposition, ttlMinutes }) => {
+      try {
+        const config = configStore.get();
+        assertFeatureEnabled(config.filesystem.read, 'filesystem.read');
+        const targetPath = await resolveAuthorizedPath(inputPath, config);
+        const artifact = await artifactStore.registerFile(targetPath, {
+          disposition,
+          ttlMinutes,
+        });
+        return formatJsonResult({
+          path: targetPath,
+          fileName: artifact.fileName,
+          mimeType: artifact.mimeType,
+          bytes: artifact.bytes,
+          expiresAt: artifact.expiresAt,
+          localUrl: artifact.localUrl,
+          publicUrl: artifact.publicUrl,
+          url: artifact.url,
+          downloadUrl: artifact.downloadUrl,
+          markdownLink: artifact.markdownLink,
+          ...(artifact.markdownImage ? { markdownImage: artifact.markdownImage } : {}),
         });
       } catch (error) {
         return formatErrorResult(error);

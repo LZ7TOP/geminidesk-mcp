@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -16,6 +17,43 @@ import {
 import type { ToolRegistry } from '../utils/toolRegistry.js';
 
 const execFileAsync = promisify(execFile);
+
+let cachedSpecialFolders: { desktop: string; documents: string; downloads: string } | null = null;
+async function getSpecialFolders(): Promise<{
+  desktop: string;
+  documents: string;
+  downloads: string;
+}> {
+  if (cachedSpecialFolders) return cachedSpecialFolders;
+  const home = os.homedir();
+  const fallback = {
+    desktop: path.join(home, 'Desktop'),
+    documents: path.join(home, 'Documents'),
+    downloads: path.join(home, 'Downloads'),
+  };
+  if (process.platform === 'win32') {
+    try {
+      const ps =
+        '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; @{ desktop = [Environment]::GetFolderPath("Desktop"); documents = [Environment]::GetFolderPath("MyDocuments") } | ConvertTo-Json -Compress';
+      const { stdout } = await execFileAsync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', ps],
+        { timeout: 3000 },
+      );
+      const parsed = JSON.parse(stdout.trim()) as { desktop?: string; documents?: string };
+      cachedSpecialFolders = {
+        desktop: parsed.desktop || fallback.desktop,
+        documents: parsed.documents || fallback.documents,
+        downloads: fallback.downloads,
+      };
+      return cachedSpecialFolders;
+    } catch {
+      // ignore and fall back
+    }
+  }
+  cachedSpecialFolders = fallback;
+  return cachedSpecialFolders;
+}
 
 /**
  * 估算「可立即分配」的内存：macOS 的 os.freemem() 只统计完全空闲页，忽略了可回收的
@@ -137,9 +175,10 @@ export function registerTerminalTools(
         assertFeatureEnabled(config.terminal.enabled, 'terminal');
         const user = os.userInfo();
         const cpus = os.cpus();
-        const [freeBytes, cpuUsagePercent] = await Promise.all([
+        const [freeBytes, cpuUsagePercent, specialFolders] = await Promise.all([
           getAvailableMemoryBytes(),
           sampleCpuUsagePercent(),
+          getSpecialFolders(),
         ]);
         return formatJsonResult({
           platform: process.platform,
@@ -152,6 +191,7 @@ export function registerTerminalTools(
             gid: user.gid,
             homedir: user.homedir,
             shell: user.shell,
+            specialFolders,
           },
           memory: {
             totalBytes: os.totalmem(),

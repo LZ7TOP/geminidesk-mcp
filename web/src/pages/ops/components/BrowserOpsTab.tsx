@@ -4,8 +4,10 @@ import {
   Camera,
   CheckCircle2,
   Download,
+  ExternalLink,
   Globe,
   Loader2,
+  Monitor,
   MousePointerClick,
   Network,
   Play,
@@ -119,15 +121,20 @@ export function BrowserOpsTab({ config, notify }: BrowserOpsTabProps) {
   );
   const [headless, setHeadless] = useState(config?.browser?.headless ?? true);
   const [fullPage, setFullPage] = useState(false);
+  const [persistentProfile, setPersistentProfile] = useState(false);
 
   const [status, setStatus] = useState<BrowserStatusData | null>(null);
   const [inspectData, setInspectData] = useState<InspectData | null>(null);
   const [screenshotSrc, setScreenshotSrc] = useState<string | null>(null);
   const [screenshotMeta, setScreenshotMeta] = useState<{
-    width: number;
-    height: number;
+    width?: number;
+    height?: number;
     bytes: number;
     mimeType: string;
+    savedPath?: string;
+    localUrl?: string;
+    publicUrl?: string | null;
+    url?: string;
   } | null>(null);
 
   const [busy, setBusy] = useState<string | null>(null);
@@ -164,7 +171,16 @@ export function BrowserOpsTab({ config, notify }: BrowserOpsTabProps) {
   const captureScreenshot = async (urlOverride?: string) => {
     const res = await apiFetch<{
       ok: true;
-      data: { width: number; height: number; bytes: number; mimeType: string };
+      data: {
+        width?: number;
+        height?: number;
+        bytes: number;
+        mimeType: string;
+        savedPath?: string;
+        localUrl?: string;
+        publicUrl?: string | null;
+        url?: string;
+      };
       raw?: { content?: Array<{ type: string; data?: string; mimeType?: string }> };
     }>('/api/tools/browser_screenshot', {
       method: 'POST',
@@ -181,6 +197,40 @@ export function BrowserOpsTab({ config, notify }: BrowserOpsTabProps) {
     }
   };
 
+  const handleDesktopScreenshot = async () => {
+    setBusy('desktop');
+    try {
+      const res = await apiFetch<{
+        ok: true;
+        data: {
+          capturedTarget?: string;
+          width?: number;
+          height?: number;
+          bytes: number;
+          mimeType: string;
+          savedPath?: string;
+          localUrl?: string;
+          publicUrl?: string | null;
+          url?: string;
+        };
+        raw?: { content?: Array<{ type: string; data?: string; mimeType?: string }> };
+      }>('/api/tools/desktop_screenshot', {
+        method: 'POST',
+        body: JSON.stringify({ format: 'png' }),
+      });
+      const img = res.raw?.content?.find((c) => c.type === 'image' && c.data && c.mimeType);
+      if (img?.data && img.mimeType) {
+        setScreenshotSrc(`data:${img.mimeType};base64,${img.data}`);
+        setScreenshotMeta(res.data);
+      }
+      notify('已截取本机桌面画面并生成分享链接', 'ok');
+    } catch (err) {
+      notify((err as Error).message, 'err');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const handleOpenAndInspect = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!targetUrl.trim()) return;
@@ -190,6 +240,7 @@ export function BrowserOpsTab({ config, notify }: BrowserOpsTabProps) {
       await callTool('browser_open', {
         url: targetUrl.trim(),
         headless,
+        persistentProfile,
         width: vp.width,
         height: vp.height,
         clearLogs: true,
@@ -221,6 +272,7 @@ export function BrowserOpsTab({ config, notify }: BrowserOpsTabProps) {
         await callTool('browser_open', {
           url: targetUrl.trim(),
           headless,
+          persistentProfile,
           width: vp.width,
           height: vp.height,
         });
@@ -372,7 +424,7 @@ export function BrowserOpsTab({ config, notify }: BrowserOpsTabProps) {
               ]}
             />
           </div>
-          <div className="lg:col-span-2 flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
+          <div className="lg:col-span-3 flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
                 type="checkbox"
@@ -389,8 +441,19 @@ export function BrowserOpsTab({ config, notify }: BrowserOpsTabProps) {
               />
               <span>长截图</span>
             </label>
+            <label
+              className="inline-flex items-center gap-1.5 cursor-pointer"
+              title="复用本地持久化配置目录，保留登录 Cookie（配合取消无头模式可交互登录）"
+            >
+              <input
+                type="checkbox"
+                checked={persistentProfile}
+                onChange={(e) => setPersistentProfile(e.target.checked)}
+              />
+              <span>保留登录态</span>
+            </label>
           </div>
-          <div className="lg:col-span-3 flex flex-wrap items-center justify-end gap-2">
+          <div className="lg:col-span-2 flex flex-wrap items-center justify-end gap-2">
             <button type="submit" disabled={busy !== null || disabled} className={btnPrimary}>
               {busy === 'inspect' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -411,6 +474,20 @@ export function BrowserOpsTab({ config, notify }: BrowserOpsTabProps) {
                 <Camera className="h-3.5 w-3.5" />
               )}
               <span>截图</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDesktopScreenshot()}
+              disabled={busy !== null}
+              className={btnSecondary}
+              title="直接截取当前桌面或浏览器窗口（无需 CDP 端口）"
+            >
+              {busy === 'desktop' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Monitor className="h-3.5 w-3.5" />
+              )}
+              <span>截桌面</span>
             </button>
           </div>
         </form>
@@ -452,24 +529,44 @@ export function BrowserOpsTab({ config, notify }: BrowserOpsTabProps) {
               )}
             </div>
             {screenshotSrc && (
-              <a
-                href={screenshotSrc}
-                download={`browser-screenshot-${Date.now()}.png`}
-                className={btnSecondary}
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>下载 PNG</span>
-              </a>
+              <div className="flex items-center gap-2 shrink-0">
+                {(screenshotMeta?.publicUrl || screenshotMeta?.localUrl) && (
+                  <a
+                    href={screenshotMeta.publicUrl || screenshotMeta.localUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={btnSecondary}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>打开链接</span>
+                  </a>
+                )}
+                <a
+                  href={screenshotSrc}
+                  download={`browser-screenshot-${Date.now()}.png`}
+                  className={btnSecondary}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>下载 PNG</span>
+                </a>
+              </div>
             )}
           </div>
 
           {screenshotMeta && (
             <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-500 dark:text-slate-400">
               <span>{inspectData?.page.url || targetUrl}</span>
-              <span>
-                {screenshotMeta.width}×{screenshotMeta.height}px
-              </span>
+              {screenshotMeta.width && screenshotMeta.height && (
+                <span>
+                  {screenshotMeta.width}×{screenshotMeta.height}px
+                </span>
+              )}
               <span>{(screenshotMeta.bytes / 1024).toFixed(1)} KB</span>
+              {screenshotMeta.savedPath && (
+                <span className="truncate max-w-[260px]" title={screenshotMeta.savedPath}>
+                  已存: {screenshotMeta.savedPath}
+                </span>
+              )}
             </div>
           )}
 

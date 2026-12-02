@@ -24,6 +24,11 @@ import {
 } from './tools/antigravity.js';
 import { AuditLogger, type AuditCategory } from './utils/audit.js';
 import {
+  artifactStore,
+  setArtifactLocalBaseResolver,
+  setArtifactPublicBaseResolver,
+} from './utils/artifactStore.js';
+import {
   getDaemonStatus,
   installDaemon,
   readDaemonLogs,
@@ -361,6 +366,15 @@ async function startStdioServer(configStore: ConfigStore, audit: AuditLogger): P
 async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Promise<void> {
   const uiBundle = createMcpServerBundle(configStore, audit);
   const tunnelManager = new TunnelManager();
+  setArtifactLocalBaseResolver(() => {
+    const c = configStore.get();
+    const localHost = c.http.host === '0.0.0.0' ? '127.0.0.1' : c.http.host;
+    return `http://${localHost}:${c.http.port}`;
+  });
+  setArtifactPublicBaseResolver(() => {
+    const c = configStore.get();
+    return tunnelManager.getStatus().publicUrl || c.tunnel.customPublicUrl || null;
+  });
   const activeTerminalRuns = new Map<string, StreamCommandHandle>();
   const sessions = new Map<
     string,
@@ -418,6 +432,37 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             ? ['bearer', 'x-api-key', ...(cfg.http.allowQueryToken ? ['query-token'] : [])]
             : ['none'],
         });
+        return;
+      }
+
+      // Capability-token signed temporary artifact delivery (screenshots / shared local files)
+      if (req.method === 'GET' && url.pathname.startsWith('/artifacts/')) {
+        const parts = url.pathname.slice('/artifacts/'.length).split('/').filter(Boolean);
+        const token = parts[0] ? decodeURIComponent(parts[0]) : '';
+        const entry = token ? artifactStore.resolve(token) : null;
+        if (!entry) {
+          sendJson(res, 404, { ok: false, error: 'Artifact not found or expired.' });
+          return;
+        }
+        try {
+          const buf = await fs.readFile(entry.filePath);
+          const forceDownload = url.searchParams.get('download') === '1';
+          const dispositionType =
+            forceDownload || entry.disposition === 'attachment' ? 'attachment' : 'inline';
+          const encodedName = encodeURIComponent(entry.fileName);
+          res.writeHead(200, {
+            'Content-Type': entry.mimeType,
+            'Content-Length': String(buf.length),
+            'Content-Disposition': `${dispositionType}; filename*=UTF-8''${encodedName}`,
+            'Cache-Control': 'private, max-age=300',
+          });
+          res.end(buf);
+        } catch (err) {
+          sendJson(res, 404, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
         return;
       }
 
