@@ -69,6 +69,10 @@ export interface SanitizedConfig {
     defaultTimeoutSec: number;
     autoApprovePermissions: boolean;
     sandbox: boolean;
+    activeModel?: string;
+    dailyTokenLimit?: number;
+    monthlyTokenLimit?: number;
+    dailyTaskLimit?: number;
   };
   audit: {
     enabled: boolean;

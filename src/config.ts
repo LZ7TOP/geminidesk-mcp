@@ -83,6 +83,10 @@ export interface McpConfig {
     defaultTimeoutSec: number;
     autoApprovePermissions: boolean;
     sandbox: boolean;
+    activeModel: string;
+    dailyTokenLimit: number;
+    monthlyTokenLimit: number;
+    dailyTaskLimit: number;
   };
   audit: {
     enabled: boolean;
@@ -715,6 +719,27 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
         process.env.MCP_ANTIGRAVITY_SANDBOX,
         typeof fileAntigravity.sandbox === 'boolean' ? fileAntigravity.sandbox : false,
       ),
+      activeModel:
+        process.env.MCP_ANTIGRAVITY_MODEL ??
+        (typeof fileAntigravity.activeModel === 'string' && fileAntigravity.activeModel.trim()
+          ? fileAntigravity.activeModel.trim()
+          : 'gemini-3.1-pro-high'),
+      dailyTokenLimit: parseNumberEnv(
+        process.env.MCP_ANTIGRAVITY_DAILY_TOKEN_LIMIT,
+        typeof fileAntigravity.dailyTokenLimit === 'number'
+          ? fileAntigravity.dailyTokenLimit
+          : 500_000,
+      ),
+      monthlyTokenLimit: parseNumberEnv(
+        process.env.MCP_ANTIGRAVITY_MONTHLY_TOKEN_LIMIT,
+        typeof fileAntigravity.monthlyTokenLimit === 'number'
+          ? fileAntigravity.monthlyTokenLimit
+          : 10_000_000,
+      ),
+      dailyTaskLimit: parseNumberEnv(
+        process.env.MCP_ANTIGRAVITY_DAILY_TASK_LIMIT,
+        typeof fileAntigravity.dailyTaskLimit === 'number' ? fileAntigravity.dailyTaskLimit : 100,
+      ),
     },
     audit: {
       enabled: parseBooleanEnv(
@@ -1226,6 +1251,20 @@ export class ConfigStore {
           : {}),
         ...(typeof fileAntigravity.sandbox === 'boolean'
           ? { sandbox: fileAntigravity.sandbox }
+          : {}),
+        ...(typeof fileAntigravity.activeModel === 'string' && fileAntigravity.activeModel.trim()
+          ? { activeModel: fileAntigravity.activeModel.trim() }
+          : {}),
+        ...(typeof fileAntigravity.dailyTokenLimit === 'number' &&
+        fileAntigravity.dailyTokenLimit > 0
+          ? { dailyTokenLimit: fileAntigravity.dailyTokenLimit }
+          : {}),
+        ...(typeof fileAntigravity.monthlyTokenLimit === 'number' &&
+        fileAntigravity.monthlyTokenLimit > 0
+          ? { monthlyTokenLimit: fileAntigravity.monthlyTokenLimit }
+          : {}),
+        ...(typeof fileAntigravity.dailyTaskLimit === 'number' && fileAntigravity.dailyTaskLimit > 0
+          ? { dailyTaskLimit: fileAntigravity.dailyTaskLimit }
           : {}),
       },
       audit: {

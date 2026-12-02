@@ -47,7 +47,11 @@
     "defaultWorkspace": "~",
     "defaultTimeoutSec": 300,
     "autoApprovePermissions": true,
-    "sandbox": false
+    "sandbox": false,
+    "activeModel": "gemini-3.1-pro-high",
+    "dailyTokenLimit": 500000,
+    "monthlyTokenLimit": 10000000,
+    "dailyTaskLimit": 100
   },
   "audit": {
     "enabled": true,

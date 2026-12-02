@@ -552,7 +552,12 @@ export function App() {
           {view === 'files' && <FilesView config={config} notify={notify} />}
           {view === 'terminal' && <TerminalView config={config} notify={notify} />}
           {view === 'antigravity' && (
-            <AntigravityView config={config} onJumpView={setView} notify={notify} />
+            <AntigravityView
+              config={config}
+              onConfigUpdated={setConfig}
+              onJumpView={setView}
+              notify={notify}
+            />
           )}
           {view === 'ops' && (
             <OpsView config={config} onConfigUpdated={setConfig} notify={notify} />
