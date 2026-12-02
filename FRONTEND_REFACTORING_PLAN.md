@@ -25,14 +25,14 @@
 
 ## 实施进度总览（Execution Progress）
 
-| 阶段        | 范围                                                                     | 状态          | 核心指标验收                                                                                           |
-| :---------- | :----------------------------------------------------------------------- | :------------ | :----------------------------------------------------------------------------------------------------- |
-| **Phase 1** | 全局样式解耦、基础 UI/通用组件拆分、`App.tsx` 壳层与全局 Hooks           | **已完成 ✅** | `app.css` 506 → **150 行**；`App.tsx` 675 → **171 行**；`ui.tsx` / `MarkdownRenderer.tsx` 已按模块拆分 |
-| **Phase 2** | `AntigravityView` → `pages/antigravity/`、`ConfigView` → `pages/config/` | **已完成 ✅** | `antigravity/index.tsx` 2,863 → **193 行**；`config/index.tsx` 1,373 → **93 行**                       |
-| **Phase 3** | `FilesView`、`OverviewView`、`OpsView` 迁移至 `pages/`                   | 待实施        | —                                                                                                      |
-| **Phase 4** | `LogsView`、`SettingsView`、`TerminalView` 迁移至 `pages/`               | 待实施        | —                                                                                                      |
+| 阶段        | 范围                                                                      | 状态          | 核心指标验收                                                                                                 |
+| :---------- | :------------------------------------------------------------------------ | :------------ | :----------------------------------------------------------------------------------------------------------- |
+| **Phase 1** | 全局样式解耦、基础 UI/通用组件拆分、`App.tsx` 壳层与全局 Hooks            | **已完成 ✅** | `app.css` 506 → **150 行**；`App.tsx` 675 → **171 行**；`ui.tsx` / `MarkdownRenderer.tsx` 已按模块拆分       |
+| **Phase 2** | `AntigravityView` → `pages/antigravity/`、`ConfigView` → `pages/config/`  | **已完成 ✅** | `antigravity/index.tsx` 2,863 → **193 行**；`config/index.tsx` 1,373 → **93 行**                             |
+| **Phase 3** | `FilesView`、`OverviewView`、`OpsView` 迁移至 `pages/`                    | **已完成 ✅** | `files/index.tsx` 1,058 → **198 行**；`overview/index.tsx` 801 → **157 行**；`ops/index.tsx` 727 → **41 行** |
+| **Phase 4** | `LogsView`、`SettingsView`、`TerminalView` 迁移至 `pages/`，移除 `views/` | **已完成 ✅** | `logs/index.tsx` 673 → **59 行**；`settings/index.tsx` 664 → **50 行**；`terminal/index.tsx` 487 → **56 行** |
 
-> **Phase 1–2 自动化验收结果**：`npm run typecheck` 通过、`npm run format:check` 通过、`npm run build`（服务端 `tsc` + Vite 生产构建）通过。
+> **Phase 1–4 自动化验收结果**：`npm run typecheck` 通过、`npm run format:check` 通过、`npm run build`（服务端 `tsc` + Vite 生产构建）通过，`web/src/views/` 已完全清理，全部 8 大页面入口均严格 ≤ 200 行。
 
 ---
 
@@ -159,20 +159,23 @@ web/src/pages/config/
 
 ---
 
-### Phase 3：中大型页面拆分（`FilesView`、`OverviewView`、`OpsView`）
+### Phase 3：中大型页面拆分（已完成 ✅）
 
 #### 1. 文件管理页（`FilesView.tsx`，1,058 行 → `web/src/pages/files/`）
 
+- [x] 已删除 `web/src/views/FilesView.tsx`，完成模块化迁移，入口 `index.tsx` 精简至 **198 行**：
+
 ```text
 web/src/pages/files/
-├── index.tsx                      # 双栏工作区布局与状态协调（~180 行）
-├── FilesPage.module.css           # 双栏文件浏览器与编辑器局部样式
-├── types.ts                       # OutlineSymbol, GrepHit, FileReadResult
+├── index.tsx                      # 页面容器与编辑器/新建协调（198 行）
+├── FilesPage.module.css           # 文件浏览器局部样式
+├── types.ts                       # OutlineSymbol, GrepHit, NameHit, FileReadResult, SortField
 ├── hooks/
-│   └── useFilePane.ts             # 单栏目录导航、排序、选择与上传逻辑复用（消除左右双栏重复代码）
+│   └── useFilePane.ts             # 目录导航、排序、选择、搜索、上传、批量删除与打包逻辑
 └── components/
-    ├── FileSearchBanner.tsx       # 全局 Grep 搜索结果横幅
-    ├── FilePane.tsx               # 可复用单栏文件浏览器（工具栏 + 列表 + 拖拽上传）
+    ├── FileToolbar.tsx            # 面包屑导航、目录跳转、检索与批量操作工具栏
+    ├── FileSearchBanner.tsx       # 全局代码行号命中与文件名匹配结果横幅
+    ├── FilePane.tsx               # 左侧子目录速览 + 右侧文件表格双栏视图
     ├── FileEditorModal.tsx        # 代码/文本在线编辑器弹窗（含代码大纲）
     ├── DiskUsageModal.tsx         # 磁盘占用分析弹窗
     └── CreateEntryModal.tsx       # 新建文件/目录弹窗
@@ -180,59 +183,67 @@ web/src/pages/files/
 
 #### 2. 系统总览页（`OverviewView.tsx`，801 行 → `web/src/pages/overview/`）
 
+- [x] 已删除 `web/src/views/OverviewView.tsx`，完成模块化迁移，入口 `index.tsx` 精简至 **157 行**：
+
 ```text
 web/src/pages/overview/
-├── index.tsx                      # 总览页主网格（~120 行）
+├── index.tsx                      # 总览页主容器（157 行）
 ├── OverviewPage.module.css        # 总览页局部样式
-├── types.ts                       # ProjectUpdateInfo, UpdateApplyStep
+├── types.ts                       # ProjectUpdateInfo, UpdateApplyStep, OverviewPageProps
 └── components/
     ├── QuickControlCard.tsx       # 全局一键启停控制中心与步骤状态
-    ├── MetricsGrid.tsx            # KPI 指标卡片网格（CPU/内存/工具数/运行时间）
-    ├── CapabilityTogglesCard.tsx  # 功能开关与工作区快捷入口
-    ├── RecentActivityCard.tsx     # 实时日志预览与最近动态
-    └── ProjectUpdateCard.tsx      # 项目版本信息、更新检查与简介卡片
+    ├── MetricsGrid.tsx            # KPI 指标卡片网格（CPU/内存/磁盘/权限目录）
+    ├── CapabilityTogglesCard.tsx  # 核心能力实时开关与工作区快捷入口
+    ├── RecentActivityCard.tsx     # 实时日志预览与近期审计动态
+    └── ProjectUpdateCard.tsx      # 项目版本信息、更新检查弹窗与简介卡片
 ```
 
 #### 3. 运维服务页（`OpsView.tsx`，727 行 → `web/src/pages/ops/`）
 
+- [x] 已删除 `web/src/views/OpsView.tsx`，完成模块化迁移，入口 `index.tsx` 精简至 **41 行**：
+
 ```text
 web/src/pages/ops/
-├── index.tsx                      # 运维页容器与 Tab 切换（~100 行）
+├── index.tsx                      # 运维页容器与 Tab 切换（41 行）
 ├── OpsPage.module.css             # 运维页局部样式
-├── types.ts                       # OpsTab, LaunchdAction
+├── types.ts                       # OpsTab, LaunchdAction, OpsPageProps
 └── components/
     ├── ServicesTab.tsx            # launchd/系统服务与端口监听列表
     ├── GitOpsTab.tsx              # Git 仓库状态、分支与快捷操作
-    ├── MysqlOpsTab.tsx            # MySQL 只读查询与状态面板
+    ├── MysqlOpsTab.tsx            # MySQL 查询与备份导出面板
     ├── AppsOpsTab.tsx             # 预设应用快捷启动面板
     └── AddAppPresetModal.tsx      # 快速添加预设弹窗
 ```
 
 ---
 
-### Phase 4：其余页面拆分（`LogsView`、`SettingsView`、`TerminalView`）
+### Phase 4：其余页面拆分（已完成 ✅）
 
 #### 1. 日志审计页（`LogsView.tsx`，673 行 → `web/src/pages/logs/`）
 
-- `index.tsx`（~100 行）+ `LogsPage.module.css`
-- `components/LiveLogsTab.tsx`（实时 SSE 日志流、级别过滤、暂停/清屏）
-- `components/AuditRecordsTab.tsx`（审计记录表格、统计卡片、筛选）
-- `components/LocalLogFilesTab.tsx`（本地日志文件扫描、预览与清理）
+- [x] 已删除 `web/src/views/LogsView.tsx`，入口 `index.tsx` 精简至 **59 行**：
+  - `index.tsx`（59 行）+ `LogsPage.module.css` + `types.ts`
+  - `components/LiveLogsTab.tsx`（实时 SSE 日志流、级别过滤、暂停/清屏）
+  - `components/AuditRecordsTab.tsx`（审计记录表格、统计卡片、筛选与详情弹窗）
+  - `components/LocalLogFilesTab.tsx`（本地日志文件扫描、尾部预览与清理）
 
 #### 2. 接入设置页（`SettingsView.tsx`，664 行 → `web/src/pages/settings/`）
 
-- `index.tsx`（~100 行）+ `SettingsPage.module.css`
-- `components/CloudTunnelTab.tsx`（Cloud Gemini 接入与公网隧道控制）
-- `components/PolicySecurityTab.tsx`（访问模式、Token 与安全策略配置）
-- `components/ToolsPlaygroundTab.tsx`（MCP 工具自测与参数调试面板）
+- [x] 已删除 `web/src/views/SettingsView.tsx`，入口 `index.tsx` 精简至 **50 行**：
+  - `index.tsx`（50 行）+ `SettingsPage.module.css` + `types.ts`
+  - `components/CloudTunnelTab.tsx`（Cloud Gemini 接入、多模式固定公网隧道与鉴权配置）
+  - `components/PolicySecurityTab.tsx`（访问模式、目录白名单与安全策略配置）
+  - `components/ToolsPlaygroundTab.tsx`（双协议自检与 MCP 工具参数调试面板）
 
 #### 3. 流式终端页（`TerminalView.tsx`，487 行 → `web/src/pages/terminal/`）
 
-- `index.tsx`（~140 行）+ `TerminalPage.module.css`
-- `hooks/useXtermInstance.ts`（`xterm.js` 与 `FitAddon` 生命周期管理）
-- `components/TerminalTabBar.tsx`（多标签页切换与新建/关闭）
-- `components/TerminalToolbar.tsx`（工作目录切换、快捷命令、SIGKILL/SIGTERM 中止）
-- `components/CommandHistoryDrawer.tsx`（历史命令记录面板）
+- [x] 已删除 `web/src/views/TerminalView.tsx` 及空目录 `web/src/views/`，入口 `index.tsx` 精简至 **56 行**：
+  - `index.tsx`（56 行）+ `TerminalPage.module.css` + `types.ts`
+  - `hooks/useXtermInstance.ts`（`xterm.js`、`FitAddon` 与 `ResizeObserver` 生命周期管理）
+  - `hooks/useTerminalTabs.ts`（多标签状态、SSE 流式执行与中止控制）
+  - `components/TerminalTabBar.tsx`（多标签页切换与新建/关闭）
+  - `components/TerminalToolbar.tsx`（命令输入、工作目录、超时与 Shell 配置）
+  - `components/CommandHistoryDrawer.tsx`（常用指令与历史命令记录面板）
 
 ---
 

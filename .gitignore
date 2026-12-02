@@ -13,7 +13,7 @@ mcp-config.json
 !.env.example
 
 # Logs & temporary files
-logs/
+/logs/
 *.log
 *.jsonl
 npm-debug.log*

@@ -12,14 +12,14 @@ import {
   MobileNavDrawer,
   NAV_ITEMS,
 } from './layouts';
-import { OverviewView } from './views/OverviewView';
-import { FilesView } from './views/FilesView';
-import { TerminalView } from './views/TerminalView';
+import { OverviewPage } from './pages/overview';
+import { FilesPage } from './pages/files';
+import { TerminalPage } from './pages/terminal';
 import { AntigravityPage } from './pages/antigravity';
-import { OpsView } from './views/OpsView';
-import { LogsView } from './views/LogsView';
+import { OpsPage } from './pages/ops';
+import { LogsPage } from './pages/logs';
 import { ConfigPage } from './pages/config';
-import { SettingsView } from './views/SettingsView';
+import { SettingsPage } from './pages/settings';
 
 export function App() {
   const [view, setView] = useState<ViewKey>('overview');
@@ -89,7 +89,7 @@ export function App() {
 
         <main className="flex-1 overflow-auto p-4 sm:p-5">
           {view === 'overview' && (
-            <OverviewView
+            <OverviewPage
               config={app.config}
               envInfo={app.envInfo}
               toolCount={app.tools.length}
@@ -103,8 +103,8 @@ export function App() {
               notify={notify}
             />
           )}
-          {view === 'files' && <FilesView config={app.config} notify={notify} />}
-          {view === 'terminal' && <TerminalView config={app.config} notify={notify} />}
+          {view === 'files' && <FilesPage config={app.config} notify={notify} />}
+          {view === 'terminal' && <TerminalPage config={app.config} notify={notify} />}
           {view === 'antigravity' && (
             <AntigravityPage
               config={app.config}
@@ -114,10 +114,10 @@ export function App() {
             />
           )}
           {view === 'ops' && (
-            <OpsView config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
+            <OpsPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
           )}
           {view === 'logs' && (
-            <LogsView
+            <LogsPage
               config={app.config}
               liveLogs={live.liveLogs}
               liveConnected={live.liveConnected}
@@ -131,7 +131,7 @@ export function App() {
             <ConfigPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
           )}
           {view === 'settings' && (
-            <SettingsView
+            <SettingsPage
               config={app.config}
               tools={app.tools}
               onConfigUpdated={app.setConfig}
