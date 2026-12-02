@@ -19,17 +19,15 @@ export function TelemetryPopover({
   onClose,
 }: TelemetryPopoverProps) {
   return (
-    <div
-      className="prism-popover-enter absolute right-0 top-8 z-50 w-[336px] rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl"
-      style={{
-        background: 'var(--prism-surface)',
-        borderColor: 'var(--prism-border-strong)',
-        boxShadow: 'var(--prism-shadow)',
-      }}
-    >
+    <div className="prism-popover-down prism-popover-surface absolute right-0 top-9 z-50 w-[336px] rounded-2xl p-3.5">
       <div className="mb-2.5 flex items-center justify-between">
         <span className="text-xs font-semibold">Antigravity 遥测与额度统计</span>
-        <button type="button" onClick={onClose} style={{ color: 'var(--prism-text-dim)' }}>
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex h-5 w-5 items-center justify-center rounded-md transition hover:opacity-80"
+          style={{ color: 'var(--prism-text-dim)' }}
+        >
           <X className="h-3.5 w-3.5" />
         </button>
       </div>

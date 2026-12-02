@@ -419,7 +419,10 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           }
           return;
         }
-        if (url.pathname.startsWith('/assets/') || url.pathname === '/favicon.svg') {
+        if (
+          url.pathname.startsWith('/assets/') ||
+          /\.(?:svg|png|ico|webp|jpg|jpeg|woff2?)$/i.test(url.pathname)
+        ) {
           const rel = url.pathname.slice(1);
           const ext = path.extname(rel).toLowerCase();
           const mime = STATIC_MIME_TYPES[ext] ?? 'application/octet-stream';

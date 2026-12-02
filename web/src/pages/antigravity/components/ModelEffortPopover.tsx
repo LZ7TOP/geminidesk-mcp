@@ -76,14 +76,7 @@ export function ModelEffortPopover({
       </button>
 
       {open && (
-        <div
-          className="prism-popover-enter absolute bottom-9 left-0 z-50 w-80 rounded-2xl border p-3 shadow-2xl backdrop-blur-xl"
-          style={{
-            background: 'var(--prism-surface)',
-            borderColor: 'var(--prism-border-strong)',
-            boxShadow: 'var(--prism-shadow)',
-          }}
-        >
+        <div className="prism-popover-up prism-popover-surface absolute bottom-9 left-0 z-50 w-80 rounded-2xl p-3">
           <div className="mb-2 flex items-center justify-between">
             <span
               className="text-[11px] font-semibold tracking-wide"
@@ -91,7 +84,12 @@ export function ModelEffortPopover({
             >
               官方模型选择 ({source === 'official' ? 'agy 实时' : '缓存'})
             </span>
-            <button type="button" onClick={onClose} style={{ color: 'var(--prism-text-dim)' }}>
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-5 w-5 items-center justify-center rounded-md transition hover:opacity-80"
+              style={{ color: 'var(--prism-text-dim)' }}
+            >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>

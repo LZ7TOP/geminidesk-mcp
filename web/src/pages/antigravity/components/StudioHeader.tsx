@@ -88,15 +88,7 @@ export function StudioHeader({
         </button>
 
         <div className="flex items-center gap-2">
-          <span
-            className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-lg border p-0.5"
-            style={{
-              borderColor: 'var(--prism-border-strong)',
-              background: 'var(--prism-surface-2)',
-            }}
-          >
-            <AntigravityLogo className="h-5 w-5" />
-          </span>
+          <AntigravityLogo className="h-6 w-6 rounded-lg shadow-sm" />
           <span className="text-xs font-semibold tracking-tight">Antigravity</span>
           {official?.version && (
             <span
@@ -209,13 +201,7 @@ export function StudioHeader({
             </span>
           </button>
           {themeMenuOpen && (
-            <div
-              className="absolute right-0 top-8 z-40 w-44 rounded-xl border p-1.5 shadow-2xl"
-              style={{
-                background: 'var(--prism-surface)',
-                borderColor: 'var(--prism-border-strong)',
-              }}
-            >
+            <div className="prism-popover-down prism-popover-surface absolute right-0 top-9 z-40 w-44 rounded-xl p-1.5">
               {PRISM_THEMES.map((t) => (
                 <button
                   key={t.key}

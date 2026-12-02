@@ -967,15 +967,21 @@ async function runSqliteJsonQuery<T>(
   timeoutMs = 8000,
   maxOutputBytes = 2 * 1024 * 1024,
 ): Promise<T[]> {
-  // Try WAL-aware read-only mode first so newly written CLI turns appear immediately
-  const roUri = `file:${dbPath}?mode=ro`;
-  const res = await runProcess(sqlite, ['-json', roUri, sql], {
-    timeoutMs,
-    maxOutputBytes,
-  }).catch(() => null);
-  if (res && res.exitCode === 0 && res.stdout.trim()) {
+  // Use PRAGMA query_only = ON with normal file path so SQLite reads -wal/-shm cleanly
+  // without ever writing to the DB (file:...?mode=ro fails on WAL when -shm is absent)
+  const res = await runProcess(
+    sqlite,
+    ['-json', '-cmd', '.timeout 3000', dbPath, `PRAGMA query_only = ON; ${sql}`],
+    {
+      timeoutMs,
+      maxOutputBytes,
+    },
+  ).catch(() => null);
+  if (res && res.exitCode === 0) {
+    const trimmed = res.stdout.trim();
+    if (!trimmed) return [];
     try {
-      return JSON.parse(res.stdout) as T[];
+      return JSON.parse(trimmed) as T[];
     } catch {
       // fall through
     }
@@ -1027,14 +1033,15 @@ export async function listAntigravityConversations(
       COALESCE(fts.agent_chars, 0) AS agent_chars,
       COALESCE(fts.first_user_body, '') AS first_user_body
     FROM conversation_summaries cs
-    LEFT JOIN (
+    INNER JOIN (
       SELECT
         conversation_id,
         SUM(length(user_body)) AS user_chars,
         SUM(length(agent_body)) AS agent_chars,
-        MIN(user_body) AS first_user_body
+        MAX(CASE WHEN length(user_body) > 0 THEN user_body ELSE '' END) AS first_user_body
       FROM conversations_fts
       GROUP BY conversation_id
+      HAVING SUM(length(user_body)) > 0 OR SUM(length(agent_body)) > 0
     ) fts ON cs.conversation_id = fts.conversation_id
     ORDER BY cs.last_modified_time DESC
     LIMIT ${safeLimit};

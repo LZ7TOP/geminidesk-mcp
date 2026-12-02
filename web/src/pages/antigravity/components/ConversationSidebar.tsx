@@ -154,7 +154,7 @@ export function ConversationSidebar({
                   <div
                     key={c.id}
                     onClick={() => !isEditing && onSelectConversation(c)}
-                    className="group relative cursor-pointer rounded-xl border px-2.5 py-2 transition"
+                    className="prism-sidebar-item group relative cursor-pointer rounded-xl border px-2.5 py-2"
                     style={{
                       borderColor: isLinked ? 'var(--prism-accent)' : 'transparent',
                       background: isLinked ? 'var(--prism-accent-soft)' : 'transparent',
@@ -187,7 +187,9 @@ export function ConversationSidebar({
                           }}
                         />
                       ) : (
-                        <span className="truncate text-[12px] font-medium">{c.title}</span>
+                        <span className="truncate text-[12px] font-medium leading-snug">
+                          {c.title}
+                        </span>
                       )}
                       {!isEditing && (
                         <span
@@ -199,13 +201,13 @@ export function ConversationSidebar({
                       )}
                     </div>
                     <div
-                      className="mt-1 flex items-center justify-between gap-1.5 text-[10.5px]"
+                      className="relative mt-1 flex items-center justify-between gap-1.5 text-[10.5px]"
                       style={{ color: 'var(--prism-text-dim)' }}
                     >
-                      <span className="flex min-w-0 items-center gap-1 truncate font-mono">
+                      <span className="flex min-w-0 flex-1 items-center gap-1 font-mono">
                         {c.source === 'cli' && (
                           <span
-                            className="shrink-0 rounded px-1 text-[9px] font-semibold uppercase"
+                            className="shrink-0 rounded px-1 py-px text-[9px] font-semibold leading-tight uppercase"
                             style={{
                               background: 'var(--prism-accent-soft)',
                               color: 'var(--prism-accent)',
@@ -215,10 +217,16 @@ export function ConversationSidebar({
                           </span>
                         )}
                         <span className="truncate">
-                          {c.workspace ? c.workspace.split('/').pop() : '默认'} · {c.stepCount}步
+                          {c.workspace ? c.workspace.split('/').pop() : '默认'}
                         </span>
+                        <span className="shrink-0 opacity-75">· {c.stepCount}步</span>
                       </span>
-                      <span className="flex shrink-0 items-center gap-1 opacity-0 transition group-hover:opacity-100">
+                      <span
+                        className="pointer-events-none absolute right-0 flex shrink-0 items-center gap-1 rounded-md pl-2 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100"
+                        style={{
+                          background: isLinked ? 'var(--prism-surface)' : 'var(--prism-sidebar)',
+                        }}
+                      >
                         <button
                           type="button"
                           onClick={(e) => {
@@ -226,8 +234,9 @@ export function ConversationSidebar({
                             setEditingId(c.id);
                             setEditTitle(c.title);
                           }}
-                          className="inline-flex items-center rounded p-0.5 transition hover:opacity-80"
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-md border transition hover:opacity-85"
                           style={{
+                            borderColor: 'var(--prism-border)',
                             background: 'var(--prism-surface-2)',
                             color: 'var(--prism-text-muted)',
                           }}
@@ -242,8 +251,9 @@ export function ConversationSidebar({
                             onCompressConversation(c.id);
                           }}
                           disabled={compressingId === c.id}
-                          className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px]"
+                          className="inline-flex h-5 items-center gap-0.5 rounded-md border px-1.5 text-[10px] transition hover:opacity-85"
                           style={{
+                            borderColor: 'var(--prism-border)',
                             background: 'var(--prism-surface-2)',
                             color: 'var(--prism-text-muted)',
                           }}
@@ -258,18 +268,20 @@ export function ConversationSidebar({
                         </button>
                       </span>
                     </div>
-                    <div
-                      className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full"
-                      style={{ background: 'var(--prism-surface-2)' }}
-                    >
+                    {(isLinked || c.occupancyPercent >= 5) && (
                       <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${Math.max(2, c.occupancyPercent)}%`,
-                          background: occTone,
-                        }}
-                      />
-                    </div>
+                        className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full"
+                        style={{ background: 'var(--prism-surface-2)' }}
+                      >
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${Math.max(4, Math.min(100, c.occupancyPercent))}%`,
+                            background: occTone,
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })

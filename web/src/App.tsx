@@ -87,7 +87,13 @@ export function App() {
           onClose={() => setMobileNavOpen(false)}
         />
 
-        <main className="flex-1 overflow-auto p-4 sm:p-5">
+        <main
+          className={
+            view === 'antigravity'
+              ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-2.5 sm:p-3.5'
+              : 'flex-1 overflow-auto p-4 sm:p-5'
+          }
+        >
           {view === 'overview' && (
             <OverviewPage
               config={app.config}

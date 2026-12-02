@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useId } from 'react';
+import antigravityLogoUrl from '../../../assets/antigravity-logo.png';
 
-/** 官方 Antigravity 应用图标（提取自 Antigravity.app 官方资源） */
+/** 官方 Antigravity 应用图标（提取自 Antigravity.app 官方资源，经 Vite 打包确保零 404） */
 export function AntigravityLogo({ className = 'h-5 w-5' }: { className?: string }) {
   return (
     <img
-      src="/antigravity-logo.png"
+      src={antigravityLogoUrl}
       alt="Antigravity"
-      className={`${className} shrink-0 rounded-md object-contain select-none`}
+      className={`${className} shrink-0 rounded-[5px] object-contain select-none`}
       draggable={false}
     />
   );
@@ -22,15 +23,16 @@ export function ProviderBrandIcon({
   modelId?: string;
   className?: string;
 }) {
+  const gradId = useId();
   const hint = `${provider || ''} ${modelId || ''}`.toLowerCase();
 
   if (hint.includes('anthropic') || hint.includes('claude')) {
     return (
       <svg viewBox="0 0 24 24" className={`${className} shrink-0`} fill="none" aria-hidden="true">
         <path
-          d="M12 2.5v4.2M12 17.3v4.2M2.5 12h4.2M17.3 12h4.2M5.28 5.28l2.97 2.97M15.75 15.75l2.97 2.97M18.72 5.28l-2.97 2.97M8.25 15.75l-2.97 2.97M8.1 3.3l1.55 3.9M14.35 16.8l1.55 3.9M3.3 15.9l3.9-1.55M16.8 9.65l3.9-1.55"
+          d="M12 2.2v4.6M12 17.2v4.6M2.2 12h4.6M17.2 12h4.6M5.07 5.07l3.25 3.25M15.68 15.68l3.25 3.25M18.93 5.07l-3.25 3.25M8.32 15.68l-3.25 3.25M8.2 3.15l1.65 4.05M14.15 16.8l1.65 4.05M3.15 15.8l4.05-1.65M16.8 9.85l4.05-1.65"
           stroke="#D97757"
-          strokeWidth="2.1"
+          strokeWidth="2.15"
           strokeLinecap="round"
         />
       </svg>
@@ -45,14 +47,14 @@ export function ProviderBrandIcon({
   ) {
     return (
       <svg viewBox="0 0 24 24" className={`${className} shrink-0`} fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" stroke="#10A37F" strokeWidth="1.9" />
+        <circle cx="12" cy="12" r="9.2" stroke="#10A37F" strokeWidth="1.85" />
         <path
-          d="M12 6.5L16.76 9.25V14.75L12 17.5L7.24 14.75V9.25L12 6.5Z"
+          d="M12 6.3L16.94 9.15V14.85L12 17.7L7.06 14.85V9.15L12 6.3Z"
           stroke="#10A37F"
-          strokeWidth="1.7"
+          strokeWidth="1.75"
           strokeLinejoin="round"
         />
-        <circle cx="12" cy="12" r="2" fill="#10A37F" />
+        <circle cx="12" cy="12" r="2.1" fill="#10A37F" />
       </svg>
     );
   }
@@ -61,22 +63,15 @@ export function ProviderBrandIcon({
     return (
       <svg viewBox="0 0 24 24" className={`${className} shrink-0`} fill="none" aria-hidden="true">
         <defs>
-          <linearGradient
-            id="gemini-official-grad"
-            x1="2"
-            y1="2"
-            x2="22"
-            y2="22"
-            gradientUnits="userSpaceOnUse"
-          >
+          <linearGradient id={gradId} x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#4285F4" />
             <stop offset="52%" stopColor="#9B72CB" />
             <stop offset="100%" stopColor="#D96570" />
           </linearGradient>
         </defs>
         <path
-          d="M12 2C12.85 7.45 16.55 11.15 22 12C16.55 12.85 12.85 16.55 12 22C11.15 16.55 7.45 12.85 2 12C7.45 11.15 11.15 7.45 12 2Z"
-          fill="url(#gemini-official-grad)"
+          d="M12 1.8C12.92 7.5 16.5 11.08 22.2 12C16.5 12.92 12.92 16.5 12 22.2C11.08 16.5 7.5 12.92 1.8 12C7.5 11.08 11.08 7.5 12 1.8Z"
+          fill={`url(#${gradId})`}
         />
       </svg>
     );

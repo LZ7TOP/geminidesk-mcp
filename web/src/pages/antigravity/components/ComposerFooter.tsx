@@ -196,12 +196,11 @@ export function ComposerFooter({
               containerRef={vialRef}
             />
 
-            <span className="prism-keycap hidden sm:inline-flex">⌘↵</span>
             {streaming ? (
               <button
                 type="button"
                 onClick={onStop}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white transition hover:bg-rose-500"
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white shadow-sm transition active:scale-[0.97] hover:bg-rose-500"
               >
                 <Square className="h-3 w-3 fill-current" />
                 停止
@@ -211,7 +210,8 @@ export function ComposerFooter({
                 type="button"
                 onClick={onSend}
                 disabled={!prompt.trim() || disabled || (official ? !official.installed : false)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
+                title="发送指令 (⌘/Ctrl + Enter)"
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white shadow-sm transition active:scale-[0.97] hover:opacity-90 disabled:opacity-40"
                 style={{ background: 'var(--prism-accent)' }}
               >
                 <Send className="h-3 w-3" />
