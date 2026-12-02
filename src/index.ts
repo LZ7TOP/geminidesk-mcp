@@ -19,6 +19,7 @@ import {
   getAntigravityConversationMessages,
   getOfficialAntigravitySnapshot,
   listAntigravityConversations,
+  renameAntigravityConversation,
   startAntigravityTaskStream,
 } from './tools/antigravity.js';
 import { AuditLogger, type AuditCategory } from './utils/audit.js';
@@ -1524,6 +1525,26 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             sendJson(res, 200, { ok: true, conversations });
           } catch (err) {
             sendJson(res, 500, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (
+          (req.method === 'PATCH' || req.method === 'POST') &&
+          url.pathname.startsWith('/api/antigravity/conversations/')
+        ) {
+          try {
+            const rawTail = url.pathname.slice('/api/antigravity/conversations/'.length);
+            const convId = decodeURIComponent(rawTail.replace(/\/rename$/, ''));
+            const body = ((await readJsonBody(req)) ?? {}) as { title?: string };
+            const title = typeof body.title === 'string' ? body.title : '';
+            const result = renameAntigravityConversation(convId, title);
+            sendJson(res, 200, { ok: true, ...result });
+          } catch (err) {
+            sendJson(res, 400, {
               ok: false,
               error: err instanceof Error ? err.message : String(err),
             });

@@ -1,5 +1,5 @@
-import React from 'react';
-import { History, Loader2, MessageSquare, Minimize2, Plus, Search } from 'lucide-react';
+import React, { useState } from 'react';
+import { History, Loader2, MessageSquare, Minimize2, Pencil, Plus, Search } from 'lucide-react';
 import type { ConversationItem, TaskSummary } from '../types';
 import { formatDuration, formatNumber, formatRelTime } from '../utils';
 
@@ -18,6 +18,7 @@ export interface ConversationSidebarProps {
   onStartNew: () => void;
   onSelectConversation: (conv: ConversationItem) => void;
   onCompressConversation: (convId: string) => void;
+  onRenameConversation: (convId: string, title: string) => void;
   onOpenHistoryTask: (taskId: string) => void;
 }
 
@@ -36,12 +37,26 @@ export function ConversationSidebar({
   onStartNew,
   onSelectConversation,
   onCompressConversation,
+  onRenameConversation,
   onOpenHistoryTask,
 }: ConversationSidebarProps) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+
+  const commitRename = (conv: ConversationItem) => {
+    setEditingId(null);
+    const trimmed = editTitle.trim();
+    if (trimmed !== conv.title) {
+      onRenameConversation(conv.id, trimmed);
+    }
+  };
+
   return (
     <aside
       className={`prism-sidebar-transition hidden shrink-0 flex-col border-r md:flex ${
-        collapsed ? 'w-0 overflow-hidden border-r-0 opacity-0' : 'w-68 opacity-100 xl:w-76'
+        collapsed
+          ? 'w-0 overflow-hidden border-r-0 opacity-0'
+          : 'w-[272px] opacity-100 xl:w-[304px]'
       }`}
       style={{
         background: 'var(--prism-sidebar)',
@@ -128,6 +143,7 @@ export function ConversationSidebar({
             ) : (
               filteredConversations.map((c) => {
                 const isLinked = linkedConvId === c.id;
+                const isEditing = editingId === c.id;
                 const occTone =
                   c.occupancyPercent >= 80
                     ? '#f43f5e'
@@ -137,7 +153,7 @@ export function ConversationSidebar({
                 return (
                   <div
                     key={c.id}
-                    onClick={() => onSelectConversation(c)}
+                    onClick={() => !isEditing && onSelectConversation(c)}
                     className="group relative cursor-pointer rounded-xl border px-2.5 py-2 transition"
                     style={{
                       borderColor: isLinked ? 'var(--prism-accent)' : 'transparent',
@@ -151,42 +167,96 @@ export function ConversationSidebar({
                       />
                     )}
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="truncate text-[12px] font-medium">{c.title}</span>
-                      <span
-                        className="shrink-0 font-mono text-[10px]"
-                        style={{ color: 'var(--prism-text-dim)' }}
-                      >
-                        {formatRelTime(c.lastModifiedTime)}
-                      </span>
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={editTitle}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') commitRename(c);
+                            if (e.key === 'Escape') setEditingId(null);
+                          }}
+                          onBlur={() => commitRename(c)}
+                          className="w-full rounded border px-1.5 py-0.5 text-[12px] outline-none"
+                          style={{
+                            borderColor: 'var(--prism-accent)',
+                            background: 'var(--prism-canvas)',
+                            color: 'var(--prism-text)',
+                          }}
+                        />
+                      ) : (
+                        <span className="truncate text-[12px] font-medium">{c.title}</span>
+                      )}
+                      {!isEditing && (
+                        <span
+                          className="shrink-0 font-mono text-[10px]"
+                          style={{ color: 'var(--prism-text-dim)' }}
+                        >
+                          {formatRelTime(c.lastModifiedTime)}
+                        </span>
+                      )}
                     </div>
                     <div
                       className="mt-1 flex items-center justify-between gap-1.5 text-[10.5px]"
                       style={{ color: 'var(--prism-text-dim)' }}
                     >
-                      <span className="truncate font-mono">
-                        {c.workspace ? c.workspace.split('/').pop() : '默认'} · {c.stepCount}步
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onCompressConversation(c.id);
-                        }}
-                        disabled={compressingId === c.id}
-                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] opacity-0 transition group-hover:opacity-100"
-                        style={{
-                          background: 'var(--prism-surface-2)',
-                          color: 'var(--prism-text-muted)',
-                        }}
-                        title="压缩上下文"
-                      >
-                        {compressingId === c.id ? (
-                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                        ) : (
-                          <Minimize2 className="h-2.5 w-2.5" />
+                      <span className="flex min-w-0 items-center gap-1 truncate font-mono">
+                        {c.source === 'cli' && (
+                          <span
+                            className="shrink-0 rounded px-1 text-[9px] font-semibold uppercase"
+                            style={{
+                              background: 'var(--prism-accent-soft)',
+                              color: 'var(--prism-accent)',
+                            }}
+                          >
+                            CLI
+                          </span>
                         )}
-                        压缩
-                      </button>
+                        <span className="truncate">
+                          {c.workspace ? c.workspace.split('/').pop() : '默认'} · {c.stepCount}步
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 opacity-0 transition group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingId(c.id);
+                            setEditTitle(c.title);
+                          }}
+                          className="inline-flex items-center rounded p-0.5 transition hover:opacity-80"
+                          style={{
+                            background: 'var(--prism-surface-2)',
+                            color: 'var(--prism-text-muted)',
+                          }}
+                          title="重命名会话"
+                        >
+                          <Pencil className="h-2.5 w-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onCompressConversation(c.id);
+                          }}
+                          disabled={compressingId === c.id}
+                          className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px]"
+                          style={{
+                            background: 'var(--prism-surface-2)',
+                            color: 'var(--prism-text-muted)',
+                          }}
+                          title="压缩上下文"
+                        >
+                          {compressingId === c.id ? (
+                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                          ) : (
+                            <Minimize2 className="h-2.5 w-2.5" />
+                          )}
+                          压缩
+                        </button>
+                      </span>
                     </div>
                     <div
                       className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full"

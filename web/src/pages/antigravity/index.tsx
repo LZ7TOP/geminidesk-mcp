@@ -97,6 +97,7 @@ export function AntigravityPage(props: AntigravityPageProps) {
           onStartNew={page.handleStartNew}
           onSelectConversation={(c) => void session.handleSelectConversation(c)}
           onCompressConversation={page.handleCompress}
+          onRenameConversation={(id, title) => void session.handleRenameConversation(id, title)}
           onOpenHistoryTask={(id) => void session.handleOpenHistoryTask(id)}
         />
 
@@ -106,6 +107,7 @@ export function AntigravityPage(props: AntigravityPageProps) {
               linkedConv={session.linkedConv}
               compressingId={session.compressingId}
               onCompress={page.handleCompress}
+              onRename={(id, title) => void session.handleRenameConversation(id, title)}
               onStartNew={page.handleStartNew}
             />
           )}

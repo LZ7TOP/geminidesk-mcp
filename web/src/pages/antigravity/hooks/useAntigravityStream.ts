@@ -32,6 +32,8 @@ export function useAntigravityStream({
   const [streamStartMs, setStreamStartMs] = useState<number>(0);
   const [liveElapsedSec, setLiveElapsedSec] = useState<number>(0);
   const streamAbortRef = useRef<AbortController | null>(null);
+  const linkedConvRef = useRef<ConversationItem | null>(linkedConv);
+  linkedConvRef.current = linkedConv;
 
   useEffect(() => {
     if (!streaming || !streamStartMs) return;
@@ -62,6 +64,7 @@ export function useAntigravityStream({
       const currentModel = official?.activeModel || official?.models?.models?.[0]?.id || 'default';
       const currentWorkspace = workspace.trim() || official?.defaultWorkspace || '';
 
+      const activeLinked = linkedConvRef.current;
       const initialTurn: ChatTurn = {
         id: turnId,
         prompt: trimmed,
@@ -71,7 +74,7 @@ export function useAntigravityStream({
         error: null,
         model: currentModel,
         workspace: currentWorkspace,
-        conversationId: linkedConv?.id || null,
+        conversationId: activeLinked?.id || null,
         status: 'running',
         startedAt: new Date().toISOString(),
         durationMs: 0,
@@ -86,6 +89,40 @@ export function useAntigravityStream({
           totalTokens: 0,
         },
         steps: [],
+      };
+
+      const bindConversation = (cid: string) => {
+        if (!cid) return;
+        const cur = linkedConvRef.current;
+        if (!cur) {
+          const nextConv: ConversationItem = {
+            id: cid,
+            title: trimmed.length > 36 ? `${trimmed.slice(0, 36)}…` : trimmed,
+            preview: trimmed.slice(0, 120),
+            stepCount: 1,
+            status: 'ACTIVE',
+            workspace: currentWorkspace,
+            lastModifiedTime: new Date().toISOString(),
+            parentConversationId: null,
+            source: 'cli',
+            estimatedInputTokens: 0,
+            estimatedOutputTokens: 0,
+            estimatedTotalTokens: 0,
+            contextWindow: official?.activeModelMeta?.contextWindow || 512_000,
+            occupancyPercent: 0,
+          };
+          linkedConvRef.current = nextConv;
+          setLinkedConv(nextConv);
+        } else if (cur.id !== cid) {
+          const migrated: ConversationItem = {
+            ...cur,
+            id: cid,
+            source: 'cli',
+            lastModifiedTime: new Date().toISOString(),
+          };
+          linkedConvRef.current = migrated;
+          setLinkedConv(migrated);
+        }
       };
 
       setTurns((prev) => [...prev, initialTurn]);
@@ -112,7 +149,7 @@ export function useAntigravityStream({
               model: currentModel !== 'default' ? currentModel : undefined,
               effort: effort || undefined,
               mode: execMode,
-              conversationId: linkedConv?.id || undefined,
+              conversationId: activeLinked?.id || undefined,
               autoApprove,
               sandbox,
             }),
@@ -134,23 +171,7 @@ export function useAntigravityStream({
                 conversationId: cid || t.conversationId,
                 model: String(data.model || t.model),
               }));
-              if (cid && !linkedConv) {
-                setLinkedConv({
-                  id: cid,
-                  title: trimmed.slice(0, 36),
-                  preview: trimmed.slice(0, 120),
-                  stepCount: 1,
-                  status: 'ACTIVE',
-                  workspace: currentWorkspace,
-                  lastModifiedTime: new Date().toISOString(),
-                  parentConversationId: null,
-                  estimatedInputTokens: 0,
-                  estimatedOutputTokens: 0,
-                  estimatedTotalTokens: 0,
-                  contextWindow: official?.activeModelMeta?.contextWindow || 512_000,
-                  occupancyPercent: 0,
-                });
-              }
+              bindConversation(cid);
             } else if (eventName === 'delta') {
               const textDelta = typeof data.textDelta === 'string' ? data.textDelta : '';
               const thinkingDelta =
@@ -220,6 +241,7 @@ export function useAntigravityStream({
                 ? (data.steps as ProcessStep[])
                 : undefined;
               const cid = typeof data.conversationId === 'string' ? data.conversationId : null;
+              if (cid) bindConversation(cid);
               patchTurn((t) => ({
                 ...t,
                 status: (data.status as ChatTurn['status']) || 'completed',

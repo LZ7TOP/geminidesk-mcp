@@ -40,6 +40,8 @@ export function useAntigravityPage({ config, onConfigUpdated, notify }: Antigrav
     void session.loadConversations();
     void session.loadTasks();
     void quota.loadOfficial('background');
+    // Re-sync conversation list after SQLite WAL settles so new/updated turns appear immediately
+    setTimeout(() => void session.loadConversations(), 600);
   }, [quota, session]);
 
   const stream = useAntigravityStream({

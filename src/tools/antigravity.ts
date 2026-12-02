@@ -124,6 +124,7 @@ export interface AntigravityConversationInfo {
   workspace: string;
   lastModifiedTime: string;
   parentConversationId: string | null;
+  source?: 'cli' | 'ide';
   estimatedInputTokens: number;
   estimatedOutputTokens: number;
   estimatedTotalTokens: number;
@@ -893,14 +894,123 @@ function parseWorkspaceUri(raw: string): string {
   return raw || '';
 }
 
+const TITLES_FILE_PATH = path.join(
+  os.homedir(),
+  '.local-system-mcp',
+  'logs',
+  'antigravity-titles.json',
+);
+
+function loadCustomTitles(): Record<string, string> {
+  try {
+    if (!fsSync.existsSync(TITLES_FILE_PATH)) return {};
+    const parsed = JSON.parse(fsSync.readFileSync(TITLES_FILE_PATH, 'utf8')) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, string>;
+    }
+  } catch {
+    // ignore corrupt titles store
+  }
+  return {};
+}
+
+let customTitlesStore: Record<string, string> = loadCustomTitles();
+
+function saveCustomTitles(): void {
+  try {
+    fsSync.mkdirSync(path.dirname(TITLES_FILE_PATH), { recursive: true });
+    fsSync.writeFileSync(
+      TITLES_FILE_PATH,
+      `${JSON.stringify(customTitlesStore, null, 2)}\n`,
+      'utf8',
+    );
+  } catch {
+    // non-blocking
+  }
+}
+
+export function renameAntigravityConversation(
+  conversationId: string,
+  title: string,
+): { conversationId: string; title: string } {
+  const id = conversationId.trim();
+  const cleanTitle = title.trim().slice(0, 120);
+  if (!id) throw new Error('conversationId 不能为空');
+  if (cleanTitle) {
+    customTitlesStore[id] = cleanTitle;
+  } else {
+    delete customTitlesStore[id];
+  }
+  saveCustomTitles();
+  return { conversationId: id, title: cleanTitle };
+}
+
+function getConversationDbSources(): Array<{ source: 'cli' | 'ide'; dbPath: string }> {
+  const home = os.homedir();
+  const candidates: Array<{ source: 'cli' | 'ide'; dbPath: string }> = [
+    {
+      source: 'cli',
+      dbPath: path.join(home, '.gemini', 'antigravity-cli', 'conversation_summaries.db'),
+    },
+    {
+      source: 'ide',
+      dbPath: path.join(home, '.gemini', 'antigravity', 'conversation_summaries.db'),
+    },
+  ];
+  return candidates.filter((c) => fsSync.existsSync(c.dbPath));
+}
+
+async function runSqliteJsonQuery<T>(
+  sqlite: string,
+  dbPath: string,
+  sql: string,
+  timeoutMs = 8000,
+  maxOutputBytes = 2 * 1024 * 1024,
+): Promise<T[]> {
+  // Try WAL-aware read-only mode first so newly written CLI turns appear immediately
+  const roUri = `file:${dbPath}?mode=ro`;
+  const res = await runProcess(sqlite, ['-json', roUri, sql], {
+    timeoutMs,
+    maxOutputBytes,
+  }).catch(() => null);
+  if (res && res.exitCode === 0 && res.stdout.trim()) {
+    try {
+      return JSON.parse(res.stdout) as T[];
+    } catch {
+      // fall through
+    }
+  }
+  // Fallback to immutable mode if locked by active IDE/CLI process
+  const immUri = `file:${dbPath}?mode=ro&immutable=1`;
+  const fallback = await runProcess(sqlite, ['-json', immUri, sql], {
+    timeoutMs,
+    maxOutputBytes,
+  }).catch(() => null);
+  if (fallback && fallback.exitCode === 0 && fallback.stdout.trim()) {
+    try {
+      return JSON.parse(fallback.stdout) as T[];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function deriveFallbackTitle(rawTitle: string, preview: string, firstUserBody: string): string {
+  const t = (rawTitle || '').trim();
+  if (t) return t;
+  const src = (preview || firstUserBody || '').replace(/\s+/g, ' ').trim();
+  if (!src) return '未命名会话';
+  return src.length > 42 ? `${src.slice(0, 42)}…` : src;
+}
+
 export async function listAntigravityConversations(
   limit = 25,
   contextWindow = 512_000,
 ): Promise<AntigravityConversationInfo[]> {
-  const dbPath = path.join(os.homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
-  if (!fsSync.existsSync(dbPath)) {
-    return [];
-  }
+  const sources = getConversationDbSources();
+  if (!sources.length) return [];
+
   const sqlite = resolveExecutable('sqlite3');
   const safeLimit = Math.min(Math.max(1, limit), 100);
   const sql = `
@@ -914,13 +1024,15 @@ export async function listAntigravityConversations(
       cs.last_modified_time,
       cs.parent_conversation_id,
       COALESCE(fts.user_chars, 0) AS user_chars,
-      COALESCE(fts.agent_chars, 0) AS agent_chars
+      COALESCE(fts.agent_chars, 0) AS agent_chars,
+      COALESCE(fts.first_user_body, '') AS first_user_body
     FROM conversation_summaries cs
     LEFT JOIN (
       SELECT
         conversation_id,
         SUM(length(user_body)) AS user_chars,
-        SUM(length(agent_body)) AS agent_chars
+        SUM(length(agent_body)) AS agent_chars,
+        MIN(user_body) AS first_user_body
       FROM conversations_fts
       GROUP BY conversation_id
     ) fts ON cs.conversation_id = fts.conversation_id
@@ -928,56 +1040,65 @@ export async function listAntigravityConversations(
     LIMIT ${safeLimit};
   `;
 
-  try {
-    const sqliteUri = `file:${dbPath}?mode=ro&immutable=1`;
-    const res = await runProcess(sqlite, ['-json', sqliteUri, sql], {
-      timeoutMs: 8000,
-      maxOutputBytes: 1024 * 1024,
-    });
-    if (res.exitCode !== 0 || !res.stdout.trim()) {
-      return [];
+  type Row = {
+    conversation_id: string;
+    title: string;
+    preview: string;
+    step_count: number;
+    status: string;
+    workspace_uris: string;
+    last_modified_time: string;
+    parent_conversation_id: string | null;
+    user_chars: number;
+    agent_chars: number;
+    first_user_body: string;
+  };
+
+  const results = await Promise.all(
+    sources.map(async ({ source, dbPath }) => {
+      const rows = await runSqliteJsonQuery<Row>(sqlite, dbPath, sql, 8000, 2 * 1024 * 1024);
+      return rows.map((r): AntigravityConversationInfo => {
+        const stepCount = Number(r.step_count) || 0;
+        const estInput = Math.max(Math.round((Number(r.user_chars) || 0) / 2.2), stepCount * 220);
+        const estOutput = Math.max(Math.round((Number(r.agent_chars) || 0) / 2.2), stepCount * 380);
+        const estTotal = estInput + estOutput;
+        const occupancyPercent = Number(
+          Math.min(100, (estTotal / Math.max(10_000, contextWindow)) * 100).toFixed(2),
+        );
+        const customTitle = customTitlesStore[r.conversation_id];
+        return {
+          id: r.conversation_id,
+          title: customTitle || deriveFallbackTitle(r.title, r.preview, r.first_user_body || ''),
+          preview: (r.preview || r.first_user_body || '').trim().slice(0, 160),
+          stepCount,
+          status: r.status || 'UNKNOWN',
+          workspace: parseWorkspaceUri(r.workspace_uris || ''),
+          lastModifiedTime: r.last_modified_time || '',
+          parentConversationId: r.parent_conversation_id || null,
+          source,
+          estimatedInputTokens: estInput,
+          estimatedOutputTokens: estOutput,
+          estimatedTotalTokens: estTotal,
+          contextWindow,
+          occupancyPercent,
+        };
+      });
+    }),
+  );
+
+  // Deduplicate by id (cli takes precedence over ide) and sort by lastModifiedTime DESC
+  const merged = new Map<string, AntigravityConversationInfo>();
+  for (const list of results) {
+    for (const item of list) {
+      if (!merged.has(item.id)) {
+        merged.set(item.id, item);
+      }
     }
-    const rows = JSON.parse(res.stdout) as Array<{
-      conversation_id: string;
-      title: string;
-      preview: string;
-      step_count: number;
-      status: string;
-      workspace_uris: string;
-      last_modified_time: string;
-      parent_conversation_id: string | null;
-      user_chars: number;
-      agent_chars: number;
-    }>;
-
-    return rows.map((r) => {
-      const stepCount = Number(r.step_count) || 0;
-      const estInput = Math.max(Math.round((Number(r.user_chars) || 0) / 2.2), stepCount * 220);
-      const estOutput = Math.max(Math.round((Number(r.agent_chars) || 0) / 2.2), stepCount * 380);
-      const estTotal = estInput + estOutput;
-      const occupancyPercent = Number(
-        Math.min(100, (estTotal / Math.max(10_000, contextWindow)) * 100).toFixed(2),
-      );
-
-      return {
-        id: r.conversation_id,
-        title: (r.title || '').trim() || '未命名会话',
-        preview: (r.preview || '').trim().slice(0, 160),
-        stepCount,
-        status: r.status || 'UNKNOWN',
-        workspace: parseWorkspaceUri(r.workspace_uris || ''),
-        lastModifiedTime: r.last_modified_time || '',
-        parentConversationId: r.parent_conversation_id || null,
-        estimatedInputTokens: estInput,
-        estimatedOutputTokens: estOutput,
-        estimatedTotalTokens: estTotal,
-        contextWindow,
-        occupancyPercent,
-      };
-    });
-  } catch {
-    return [];
   }
+
+  return Array.from(merged.values())
+    .sort((a, b) => b.lastModifiedTime.localeCompare(a.lastModifiedTime))
+    .slice(0, safeLimit);
 }
 
 export interface AntigravityHistoryTurn {
@@ -1029,18 +1150,18 @@ export async function getAntigravityConversationMessages(conversationId: string)
   workspace: string;
   stepCount: number;
   lastModifiedTime: string;
+  source: 'cli' | 'ide';
   turns: AntigravityHistoryTurn[];
 } | null> {
-  const dbPath = path.join(os.homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
-  if (!fsSync.existsSync(dbPath)) {
-    return null;
-  }
-  const safeId = conversationId.trim().replace(/'/g, "''");
+  const sources = getConversationDbSources();
+  if (!sources.length) return null;
+
+  const trimmedId = conversationId.trim();
+  const safeId = trimmedId.replace(/'/g, "''");
   const sqlite = resolveExecutable('sqlite3');
-  const sqliteUri = `file:${dbPath}?mode=ro&immutable=1`;
 
   const metaSql = `
-    SELECT conversation_id, title, workspace_uris, step_count, last_modified_time
+    SELECT conversation_id, title, preview, workspace_uris, step_count, last_modified_time
     FROM conversation_summaries
     WHERE conversation_id = '${safeId}'
     LIMIT 1;
@@ -1052,42 +1173,30 @@ export async function getAntigravityConversationMessages(conversationId: string)
     ORDER BY chunk_index ASC;
   `;
 
-  try {
-    const [metaRes, ftsRes] = await Promise.all([
-      runProcess(sqlite, ['-json', sqliteUri, metaSql], {
-        timeoutMs: 6000,
-        maxOutputBytes: 64 * 1024,
-      }),
-      runProcess(sqlite, ['-json', sqliteUri, ftsSql], {
-        timeoutMs: 8000,
-        maxOutputBytes: 4 * 1024 * 1024,
-      }),
+  type MetaRow = {
+    conversation_id: string;
+    title: string;
+    preview: string;
+    workspace_uris: string;
+    step_count: number;
+    last_modified_time: string;
+  };
+  type FtsRow = {
+    chunk_index: number;
+    chunk_first_step: number;
+    chunk_last_step: number;
+    user_step_byte_offsets: string;
+    agent_step_byte_offsets: string;
+    user_body: string;
+    agent_body: string;
+  };
+
+  for (const { source, dbPath } of sources) {
+    const [metaRows, ftsRows] = await Promise.all([
+      runSqliteJsonQuery<MetaRow>(sqlite, dbPath, metaSql, 6000, 64 * 1024),
+      runSqliteJsonQuery<FtsRow>(sqlite, dbPath, ftsSql, 8000, 4 * 1024 * 1024),
     ]);
-
-    const metaRows =
-      metaRes.exitCode === 0 && metaRes.stdout.trim()
-        ? (JSON.parse(metaRes.stdout) as Array<{
-            conversation_id: string;
-            title: string;
-            workspace_uris: string;
-            step_count: number;
-            last_modified_time: string;
-          }>)
-        : [];
-    const ftsRows =
-      ftsRes.exitCode === 0 && ftsRes.stdout.trim()
-        ? (JSON.parse(ftsRes.stdout) as Array<{
-            chunk_index: number;
-            chunk_first_step: number;
-            chunk_last_step: number;
-            user_step_byte_offsets: string;
-            agent_step_byte_offsets: string;
-            user_body: string;
-            agent_body: string;
-          }>)
-        : [];
-
-    if (!metaRows.length && !ftsRows.length) return null;
+    if (!metaRows.length && !ftsRows.length) continue;
 
     const events: Array<{ step: number; role: 'user' | 'agent'; text: string }> = [];
     for (const row of ftsRows) {
@@ -1126,17 +1235,20 @@ export async function getAntigravityConversationMessages(conversationId: string)
     }
 
     const meta = metaRows[0];
+    const customTitle = customTitlesStore[trimmedId];
     return {
-      conversationId: conversationId.trim(),
-      title: (meta?.title || '').trim() || '未命名会话',
+      conversationId: trimmedId,
+      title:
+        customTitle ||
+        deriveFallbackTitle(meta?.title || '', meta?.preview || '', turns[0]?.prompt || ''),
       workspace: parseWorkspaceUri(meta?.workspace_uris || ''),
       stepCount: Number(meta?.step_count) || 0,
       lastModifiedTime: meta?.last_modified_time || '',
+      source,
       turns,
     };
-  } catch {
-    return null;
   }
+  return null;
 }
 
 async function readConversationContentForCompress(conversationId: string): Promise<{
@@ -1147,10 +1259,9 @@ async function readConversationContentForCompress(conversationId: string): Promi
   userBody: string;
   agentBody: string;
 } | null> {
-  const dbPath = path.join(os.homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
-  if (!fsSync.existsSync(dbPath)) {
-    return null;
-  }
+  const sources = getConversationDbSources();
+  if (!sources.length) return null;
+
   const safeId = conversationId.replace(/'/g, "''");
   const sqlite = resolveExecutable('sqlite3');
   const sql = `
@@ -1165,34 +1276,30 @@ async function readConversationContentForCompress(conversationId: string): Promi
     WHERE cs.conversation_id = '${safeId}'
     LIMIT 1;
   `;
-  try {
-    const sqliteUri = `file:${dbPath}?mode=ro&immutable=1`;
-    const res = await runProcess(sqlite, ['-json', sqliteUri, sql], {
-      timeoutMs: 8000,
-      maxOutputBytes: 1024 * 1024,
-    });
-    if (res.exitCode !== 0 || !res.stdout.trim()) return null;
-    const rows = JSON.parse(res.stdout) as Array<{
-      title: string;
-      preview: string;
-      step_count: number;
-      workspace_uris: string;
-      user_body: string;
-      agent_body: string;
-    }>;
-    if (!rows.length) return null;
+  type Row = {
+    title: string;
+    preview: string;
+    step_count: number;
+    workspace_uris: string;
+    user_body: string;
+    agent_body: string;
+  };
+  for (const { dbPath } of sources) {
+    const rows = await runSqliteJsonQuery<Row>(sqlite, dbPath, sql, 8000, 1024 * 1024);
+    if (!rows.length) continue;
     const row = rows[0];
     return {
-      title: row.title || '未命名会话',
+      title:
+        customTitlesStore[conversationId] ||
+        deriveFallbackTitle(row.title, row.preview, row.user_body),
       preview: row.preview || '',
       stepCount: Number(row.step_count) || 0,
       workspace: parseWorkspaceUri(row.workspace_uris || ''),
       userBody: row.user_body || '',
       agentBody: row.agent_body || '',
     };
-  } catch {
-    return null;
   }
+  return null;
 }
 
 function recordTask(task: AntigravityTaskRecord): void {
@@ -1372,8 +1479,38 @@ export async function startAntigravityTaskStream(
   const effectiveEffort = options.effort?.trim() || undefined;
   const effectiveMode = options.mode?.trim() || undefined;
 
+  let effectivePrompt = options.prompt;
+  let effectiveConversationId = options.conversationId?.trim() || undefined;
+
+  if (effectiveConversationId) {
+    const cliConvDb = path.join(
+      os.homedir(),
+      '.gemini',
+      'antigravity-cli',
+      'conversations',
+      `${effectiveConversationId}.db`,
+    );
+    if (!fsSync.existsSync(cliConvDb)) {
+      // IDE-only conversation: carry recent turns as compact context so CLI can seamlessly continue
+      const ideHistory = await getAntigravityConversationMessages(effectiveConversationId).catch(
+        () => null,
+      );
+      if (ideHistory && ideHistory.turns.length > 0) {
+        const recent = ideHistory.turns.slice(-4);
+        const contextBlock = recent
+          .map(
+            (t, idx) =>
+              `[历史轮次 ${idx + 1}]\n用户：${t.prompt.slice(0, 600)}\n助手：${t.response.slice(0, 1000)}`,
+          )
+          .join('\n\n');
+        effectivePrompt = `以下是你与用户此前在 Antigravity 中的历史对话摘录（请无缝延续上下文回答最新指令）：\n\n${contextBlock}\n\n---\n最新用户指令：\n${options.prompt}`;
+      }
+      effectiveConversationId = undefined;
+    }
+  }
+
   const cliArgs = buildAgyPrintArgs({
-    prompt: options.prompt,
+    prompt: effectivePrompt,
     timeoutSec: effectiveTimeoutSec,
     model: effectiveModel || undefined,
     effort: effectiveEffort,
@@ -1382,7 +1519,7 @@ export async function startAntigravityTaskStream(
     autoApprove: effectiveAutoApprove,
     sandbox: effectiveSandbox,
     continueLatest: Boolean(options.continueLatest),
-    conversationId: options.conversationId?.trim() || undefined,
+    conversationId: effectiveConversationId,
     addDirs: resolvedAddDirs,
   });
 

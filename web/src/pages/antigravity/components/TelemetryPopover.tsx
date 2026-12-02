@@ -20,7 +20,7 @@ export function TelemetryPopover({
 }: TelemetryPopoverProps) {
   return (
     <div
-      className="prism-popover-enter absolute right-0 top-8 z-50 w-84 rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl"
+      className="prism-popover-enter absolute right-0 top-8 z-50 w-[336px] rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl"
       style={{
         background: 'var(--prism-surface)',
         borderColor: 'var(--prism-border-strong)',

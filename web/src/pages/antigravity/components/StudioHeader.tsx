@@ -10,11 +10,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 import { PRISM_THEMES } from '../constants';
 import type { OfficialQuotaBucketWithGroup, OfficialSnapshot, PrismThemeKey } from '../types';
 import { formatResetCountdown, getBucketTone } from '../utils';
+import { AntigravityLogo } from './ProviderBrandIcon';
 import { TelemetryPopover } from './TelemetryPopover';
 
 export interface StudioHeaderProps {
@@ -89,14 +89,13 @@ export function StudioHeader({
 
         <div className="flex items-center gap-2">
           <span
-            className="flex h-6 w-6 items-center justify-center rounded-lg border"
+            className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-lg border p-0.5"
             style={{
               borderColor: 'var(--prism-border-strong)',
-              background: 'var(--prism-accent-soft)',
-              color: 'var(--prism-accent)',
+              background: 'var(--prism-surface-2)',
             }}
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <AntigravityLogo className="h-5 w-5" />
           </span>
           <span className="text-xs font-semibold tracking-tight">Antigravity</span>
           {official?.version && (

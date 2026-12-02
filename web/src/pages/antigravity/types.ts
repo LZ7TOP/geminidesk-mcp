@@ -107,6 +107,7 @@ export interface ConversationItem {
   workspace: string;
   lastModifiedTime: string;
   parentConversationId: string | null;
+  source?: 'cli' | 'ide';
   estimatedInputTokens: number;
   estimatedOutputTokens: number;
   estimatedTotalTokens: number;

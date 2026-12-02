@@ -161,6 +161,32 @@ export function useAntigravitySession({
     [notify],
   );
 
+  const handleRenameConversation = useCallback(
+    async (convId: string, nextTitle: string) => {
+      const clean = nextTitle.trim();
+      try {
+        await apiFetch<{ ok: true; conversationId: string; title: string }>(
+          `/api/antigravity/conversations/${encodeURIComponent(convId)}/rename`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ title: clean }),
+          },
+        );
+        const displayTitle = clean || '未命名会话';
+        setConversations((prev) =>
+          prev.map((c) => (c.id === convId ? { ...c, title: displayTitle } : c)),
+        );
+        setLinkedConv((prev) =>
+          prev && prev.id === convId ? { ...prev, title: displayTitle } : prev,
+        );
+        notify(clean ? `已重命名会话：${clean}` : '已恢复默认会话标题', 'ok');
+      } catch (err) {
+        notify(`重命名失败：${(err as Error).message}`, 'err');
+      }
+    },
+    [notify],
+  );
+
   const handleStartNewConversation = useCallback(() => {
     setLinkedConv(null);
     setTurns([]);
@@ -195,6 +221,7 @@ export function useAntigravitySession({
     handleSelectConversation,
     handleOpenHistoryTask,
     handleCompressConversation,
+    handleRenameConversation,
     handleStartNewConversation,
   };
 }

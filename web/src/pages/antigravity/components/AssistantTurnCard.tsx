@@ -1,9 +1,10 @@
 import React from 'react';
-import { Bot, Check, Copy, RotateCcw } from 'lucide-react';
+import { Check, Copy, RotateCcw } from 'lucide-react';
 import { MarkdownRenderer } from '../../../components/common/MarkdownRenderer';
 import type { ChatTurn } from '../types';
 import { formatDuration, formatNumber } from '../utils';
 import { ProcessTimeline } from './ProcessTimeline';
+import { ProviderBrandIcon } from './ProviderBrandIcon';
 
 export interface AssistantTurnCardProps {
   turn: ChatTurn;
@@ -53,11 +54,13 @@ export function AssistantTurnCard({
             <span
               className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md"
               style={{
-                background: 'var(--prism-accent-soft)',
-                color: 'var(--prism-accent)',
+                background: 'var(--prism-surface-2)',
               }}
             >
-              <Bot className="h-3 w-3" />
+              <ProviderBrandIcon
+                modelId={turn.isHistory ? undefined : turn.model}
+                className="h-3.5 w-3.5"
+              />
             </span>
             <span className="truncate font-mono font-semibold">
               {turn.isHistory ? 'Antigravity' : turn.model}

@@ -90,7 +90,7 @@ export function ContextVial({
 
       {open && (
         <div
-          className="absolute bottom-9 right-0 z-50 w-68 rounded-2xl border p-3 shadow-2xl"
+          className="absolute bottom-9 right-0 z-50 w-[272px] rounded-2xl border p-3 shadow-2xl"
           style={{
             background: 'var(--prism-surface)',
             borderColor: 'var(--prism-border-strong)',

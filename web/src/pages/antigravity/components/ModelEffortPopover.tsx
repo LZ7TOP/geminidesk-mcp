@@ -1,7 +1,8 @@
 import React from 'react';
-import { Check, ChevronDown, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, X } from 'lucide-react';
 import type { ModelFamilyGroup, OfficialModelInfo } from '../types';
 import { formatNumber } from '../utils';
+import { ProviderBrandIcon } from './ProviderBrandIcon';
 
 export interface ModelEffortPopoverProps {
   open: boolean;
@@ -49,13 +50,17 @@ export function ModelEffortPopover({
         }}
         title="点击切换官方模型与推理强度"
       >
-        <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--prism-accent)' }} />
+        <ProviderBrandIcon
+          provider={activeModelObj?.provider}
+          modelId={activeModelObj?.id}
+          className="h-3.5 w-3.5"
+        />
         <span className="max-w-[150px] truncate">
           {activeModelObj?.family || activeModelObj?.label || '加载官方模型…'}
         </span>
         {activeModelObj?.effort && (
           <span
-            className="rounded px-1.5 py-0.2 font-mono text-[10px] font-semibold"
+            className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none"
             style={{
               background: 'var(--prism-accent-soft)',
               color: 'var(--prism-accent)',
@@ -118,10 +123,13 @@ export function ModelEffortPopover({
                       className="flex h-6 w-6 items-center justify-center rounded-lg"
                       style={{
                         background: 'var(--prism-surface-2)',
-                        color: 'var(--prism-accent)',
                       }}
                     >
-                      <Sparkles className="h-3.5 w-3.5" />
+                      <ProviderBrandIcon
+                        provider={fam.provider}
+                        modelId={targetVariant?.id}
+                        className="h-3.5 w-3.5"
+                      />
                     </span>
                     <div>
                       <div className="text-xs font-semibold">{fam.family}</div>

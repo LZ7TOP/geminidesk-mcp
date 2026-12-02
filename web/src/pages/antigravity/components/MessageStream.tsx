@@ -1,7 +1,8 @@
 import React from 'react';
-import { FolderOpen, Loader2, Sparkles } from 'lucide-react';
+import { FolderOpen, Loader2 } from 'lucide-react';
 import type { ChatTurn } from '../types';
 import { AssistantTurnCard } from './AssistantTurnCard';
+import { AntigravityLogo } from './ProviderBrandIcon';
 
 export interface MessageStreamProps {
   loadingHistory: boolean;
@@ -43,14 +44,13 @@ export function MessageStream({
       ) : turns.length === 0 ? (
         <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">
           <div
-            className="mb-3.5 flex h-11 w-11 items-center justify-center rounded-2xl border"
+            className="mb-3.5 flex h-12 w-12 items-center justify-center overflow-hidden rounded-2xl border p-1.5 shadow-sm"
             style={{
               borderColor: 'var(--prism-border-strong)',
-              background: 'var(--prism-accent-soft)',
-              color: 'var(--prism-accent)',
+              background: 'var(--prism-surface)',
             }}
           >
-            <Sparkles className="h-5 w-5" />
+            <AntigravityLogo className="h-9 w-9" />
           </div>
           <div className="text-sm font-semibold tracking-tight">
             Antigravity · {activeModelLabel}
