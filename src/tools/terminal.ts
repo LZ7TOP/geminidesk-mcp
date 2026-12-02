@@ -1,4 +1,7 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
 import os from 'node:os';
+import { promisify } from 'node:util';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ConfigStore } from '../config.js';
@@ -11,6 +14,33 @@ import {
   resolveAuthorizedPath,
 } from '../utils/security.js';
 import type { ToolRegistry } from '../utils/toolRegistry.js';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * 估算「可立即分配」的内存：macOS 的 os.freemem() 只统计完全空闲页，忽略了可回收的
+ * inactive / speculative 页，会导致控制台常年显示 95%+ 占用；Linux 同理需要读取 MemAvailable。
+ */
+async function getAvailableMemoryBytes(): Promise<number> {
+  const fallback = os.freemem();
+  try {
+    if (process.platform === 'darwin') {
+      const { stdout } = await execFileAsync('/usr/bin/vm_stat', [], { timeout: 1500 });
+      const pageSize = Number(/page size of (\d+) bytes/.exec(stdout)?.[1] ?? 0);
+      const pages = (label: string) =>
+        Number(new RegExp(`Pages ${label}:[^\\d]*(\\d+)`).exec(stdout)?.[1] ?? 0);
+      const reclaimable = pages('free') + pages('inactive') + pages('speculative');
+      if (pageSize > 0 && reclaimable > 0) return reclaimable * pageSize;
+    } else if (process.platform === 'linux') {
+      const meminfo = await fs.readFile('/proc/meminfo', 'utf8');
+      const availableKb = Number(/MemAvailable:\s*(\d+)/.exec(meminfo)?.[1] ?? 0);
+      if (availableKb > 0) return availableKb * 1024;
+    }
+  } catch {
+    // 读取失败时回退到 os.freemem()
+  }
+  return fallback;
+}
 
 export function registerTerminalTools(
   server: McpServer,
@@ -87,6 +117,7 @@ export function registerTerminalTools(
         assertFeatureEnabled(config.terminal.enabled, 'terminal');
         const user = os.userInfo();
         const cpus = os.cpus();
+        const freeBytes = await getAvailableMemoryBytes();
         return formatJsonResult({
           platform: process.platform,
           release: os.release(),
@@ -101,7 +132,7 @@ export function registerTerminalTools(
           },
           memory: {
             totalBytes: os.totalmem(),
-            freeBytes: os.freemem(),
+            freeBytes,
           },
           cpus: cpus.length,
           cpuModel: cpus[0]?.model ?? 'unknown',

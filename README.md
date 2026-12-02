@@ -98,7 +98,7 @@ flowchart LR
 确保本机已安装 **Node.js `>= 20.0.0`**（推荐 LTS 或更高版本）。
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/LZ7TOP/geminidesk-mcp.git
 cd geminidesk-mcp
 npm install
 npm run build
