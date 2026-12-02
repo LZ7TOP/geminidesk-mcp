@@ -108,6 +108,9 @@ export interface AntigravityTaskRecord {
     stepType: string;
     state: string;
     toolName?: string;
+    toolParameters?: Record<string, unknown>;
+    toolOutput?: string;
+    thinkingTokens?: number;
     durationSeconds?: number;
   }>;
 }
@@ -193,13 +196,19 @@ export const FALLBACK_MODEL_PRESETS: AntigravityModelInfo[] = [
 
 const MAX_TASK_HISTORY = 60;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
-const MODELS_CACHE_TTL_MS = 60_000;
-const QUOTA_CACHE_TTL_MS = 45_000;
+const MODELS_CACHE_TTL_MS = 180_000;
+const QUOTA_CACHE_TTL_MS = 90_000;
 const USAGE_FILE_PATH = path.join(
   os.homedir(),
   '.local-system-mcp',
   'logs',
   'antigravity-usage.json',
+);
+const OFFICIAL_CACHE_PATH = path.join(
+  os.homedir(),
+  '.local-system-mcp',
+  'logs',
+  'antigravity-official-cache.json',
 );
 
 const taskHistory: AntigravityTaskRecord[] = [];
@@ -207,6 +216,40 @@ const activeHandles = new Map<string, StreamCommandHandle>();
 
 let cachedModels: { expiresAt: number; data: OfficialModelsResult } | null = null;
 let cachedQuota: { expiresAt: number; data: OfficialQuotaInfo } | null = null;
+
+function loadOfficialDiskCache(): void {
+  try {
+    if (!fsSync.existsSync(OFFICIAL_CACHE_PATH)) return;
+    const raw = JSON.parse(fsSync.readFileSync(OFFICIAL_CACHE_PATH, 'utf8')) as {
+      models?: OfficialModelsResult;
+      quota?: OfficialQuotaInfo;
+    };
+    const now = Date.now();
+    if (raw.models && Array.isArray(raw.models.models) && raw.models.models.length > 0) {
+      cachedModels = { expiresAt: now + MODELS_CACHE_TTL_MS, data: raw.models };
+    }
+    if (raw.quota && Array.isArray(raw.quota.groups) && raw.quota.groups.length > 0) {
+      cachedQuota = { expiresAt: now + QUOTA_CACHE_TTL_MS, data: raw.quota };
+    }
+  } catch {
+    // ignore corrupt disk cache
+  }
+}
+
+function saveOfficialDiskCache(): void {
+  try {
+    fsSync.mkdirSync(path.dirname(OFFICIAL_CACHE_PATH), { recursive: true });
+    fsSync.writeFileSync(
+      OFFICIAL_CACHE_PATH,
+      `${JSON.stringify({ models: cachedModels?.data ?? null, quota: cachedQuota?.data ?? null }, null, 2)}\n`,
+      'utf8',
+    );
+  } catch {
+    // non-blocking
+  }
+}
+
+loadOfficialDiskCache();
 
 export function invalidateOfficialCache(): void {
   cachedQuota = null;
@@ -481,6 +524,7 @@ export async function fetchOfficialModels(
         models,
       };
       cachedModels = { expiresAt: now + MODELS_CACHE_TTL_MS, data };
+      saveOfficialDiskCache();
       return data;
     }
 
@@ -541,11 +585,7 @@ export async function fetchOfficialQuota(
         stdout: '',
         stderr: e instanceof Error ? e.message : String(e),
       })),
-      runProcess(
-        binaryPath,
-        ['--print-timeout', '20s', '--output-format', 'json', '--print=/credits'],
-        { timeoutMs: 25_000, maxOutputBytes: 64 * 1024 },
-      ).catch(() => null),
+      Promise.resolve(null),
     ]);
 
     const usageJson = extractFirstJsonObject(usageRes.stdout);
@@ -595,19 +635,7 @@ export async function fetchOfficialQuota(
     }
 
     let credits: OfficialQuotaInfo['credits'] = null;
-    if (creditsRes && creditsRes.exitCode === 0) {
-      const creditsJson = extractFirstJsonObject(creditsRes.stdout);
-      const cData = (
-        creditsJson?.command as
-          { data?: { remaining_credits?: number; upgrade_uri?: string } } | undefined
-      )?.data;
-      if (cData && typeof cData.remaining_credits === 'number') {
-        credits = {
-          remainingCredits: cData.remaining_credits,
-          upgradeUri: typeof cData.upgrade_uri === 'string' ? cData.upgrade_uri : null,
-        };
-      }
-    }
+    void creditsRes;
 
     if (groups.length > 0) {
       const data: OfficialQuotaInfo = {
@@ -618,38 +646,80 @@ export async function fetchOfficialQuota(
         credits,
       };
       cachedQuota = { expiresAt: now + QUOTA_CACHE_TTL_MS, data };
+      saveOfficialDiskCache();
       return data;
     }
 
-    return {
-      source: 'unavailable',
-      fetchedAt: new Date().toISOString(),
-      description: '',
-      groups: [],
-      credits,
-      error: usageRes.stderr?.trim() || '官方 /usage 接口未返回额度分组',
-    };
+    return (
+      cachedQuota?.data ?? {
+        source: 'unavailable',
+        fetchedAt: new Date().toISOString(),
+        description: '',
+        groups: [],
+        credits: null,
+        error: usageRes.stderr?.trim() || '官方 /usage 接口未返回额度分组',
+      }
+    );
   } catch (err) {
-    return {
-      source: 'unavailable',
-      fetchedAt: new Date().toISOString(),
-      description: '',
-      groups: [],
-      credits: null,
-      error: err instanceof Error ? err.message : String(err),
-    };
+    return (
+      cachedQuota?.data ?? {
+        source: 'unavailable',
+        fetchedAt: new Date().toISOString(),
+        description: '',
+        groups: [],
+        credits: null,
+        error: err instanceof Error ? err.message : String(err),
+      }
+    );
   }
 }
 
 export async function getOfficialAntigravitySnapshot(
   configStore: ConfigStore,
   forceRefresh = false,
+  cachedOnly = false,
 ) {
   const cfg = configStore.get();
   const binPath = resolveAgyExecutable(cfg.antigravity.binaryPath);
-  const [modelsRes, quotaRes] = await Promise.all([
+
+  if (cachedOnly) {
+    const modelsRes: OfficialModelsResult = cachedModels?.data ?? {
+      source: 'fallback',
+      fetchedAt: '',
+      models: FALLBACK_MODEL_PRESETS,
+    };
+    const quotaRes: OfficialQuotaInfo = cachedQuota?.data ?? {
+      source: 'unavailable',
+      fetchedAt: '',
+      description: '',
+      groups: [],
+      credits: null,
+    };
+    let activeModel = cfg.antigravity.activeModel || '';
+    if (
+      modelsRes.models.length > 0 &&
+      (!activeModel || !modelsRes.models.some((m) => m.id === activeModel))
+    ) {
+      activeModel = modelsRes.models[0].id;
+    }
+    return {
+      installed: fsSync.existsSync(binPath),
+      version: null as string | null,
+      binaryPath: binPath,
+      activeModel,
+      activeModelMeta: getModelMeta(activeModel),
+      defaultWorkspace: cfg.antigravity.defaultWorkspace || cfg.terminal.defaultCwd,
+      models: modelsRes,
+      quota: quotaRes,
+      telemetry: buildLocalTelemetry(configStore),
+      fromCache: true,
+    };
+  }
+
+  const [modelsRes, quotaRes, versionRes] = await Promise.all([
     fetchOfficialModels(binPath, forceRefresh),
     fetchOfficialQuota(binPath, forceRefresh),
+    runProcess(binPath, ['--version'], { timeoutMs: 4000, maxOutputBytes: 4096 }).catch(() => null),
   ]);
 
   let activeModel = cfg.antigravity.activeModel || '';
@@ -660,12 +730,22 @@ export async function getOfficialAntigravitySnapshot(
     activeModel = modelsRes.models[0].id;
   }
 
+  const installed = Boolean(versionRes && versionRes.exitCode === 0);
+  const version = installed
+    ? (versionRes!.stdout || versionRes!.stderr).trim().split(/\r?\n/)[0]
+    : null;
+
   return {
+    installed,
+    version,
     binaryPath: binPath,
     activeModel,
+    activeModelMeta: getModelMeta(activeModel),
+    defaultWorkspace: cfg.antigravity.defaultWorkspace || cfg.terminal.defaultCwd,
     models: modelsRes,
     quota: quotaRes,
     telemetry: buildLocalTelemetry(configStore),
+    fromCache: false,
   };
 }
 
@@ -849,9 +929,10 @@ export async function listAntigravityConversations(
   `;
 
   try {
-    const res = await runProcess(sqlite, ['-readonly', '-json', dbPath, sql], {
+    const sqliteUri = `file:${dbPath}?mode=ro&immutable=1`;
+    const res = await runProcess(sqlite, ['-json', sqliteUri, sql], {
       timeoutMs: 8000,
-      maxOutputBytes: 512 * 1024,
+      maxOutputBytes: 1024 * 1024,
     });
     if (res.exitCode !== 0 || !res.stdout.trim()) {
       return [];
@@ -899,6 +980,165 @@ export async function listAntigravityConversations(
   }
 }
 
+export interface AntigravityHistoryTurn {
+  stepIndex: number;
+  prompt: string;
+  response: string;
+}
+
+function sliceBodyByByteOffsets(
+  body: string,
+  offsetsJson: string,
+): Array<{ step: number; text: string }> {
+  if (!body) return [];
+  let pairs: Array<[number, number]> = [];
+  try {
+    const parsed = JSON.parse(offsetsJson || '[]') as unknown;
+    if (Array.isArray(parsed)) {
+      pairs = parsed
+        .filter((p): p is [number, number] => Array.isArray(p) && p.length >= 2)
+        .map((p): [number, number] => [Number(p[0]) || 0, Number(p[1]) || 0])
+        .sort((a, b) => a[1] - b[1]);
+    }
+  } catch {
+    // fallback
+  }
+  if (!pairs.length) {
+    return [{ step: 0, text: body.trim() }].filter((x) => x.text.length > 0);
+  }
+  const buf = Buffer.from(body, 'utf8');
+  const out: Array<{ step: number; text: string }> = [];
+  for (let i = 0; i < pairs.length; i += 1) {
+    const [step, start] = pairs[i];
+    const end = i + 1 < pairs.length ? pairs[i + 1][1] : buf.length;
+    if (start >= buf.length || end <= start) continue;
+    const text = buf.subarray(start, Math.min(end, buf.length)).toString('utf8').trim();
+    if (text) {
+      out.push({ step, text });
+    }
+  }
+  return out;
+}
+
+/**
+ * 读取指定 Antigravity 会话的完整历史多轮对话（基于 conversations_fts + step byte offsets，耗时 < 50ms）
+ */
+export async function getAntigravityConversationMessages(conversationId: string): Promise<{
+  conversationId: string;
+  title: string;
+  workspace: string;
+  stepCount: number;
+  lastModifiedTime: string;
+  turns: AntigravityHistoryTurn[];
+} | null> {
+  const dbPath = path.join(os.homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
+  if (!fsSync.existsSync(dbPath)) {
+    return null;
+  }
+  const safeId = conversationId.trim().replace(/'/g, "''");
+  const sqlite = resolveExecutable('sqlite3');
+  const sqliteUri = `file:${dbPath}?mode=ro&immutable=1`;
+
+  const metaSql = `
+    SELECT conversation_id, title, workspace_uris, step_count, last_modified_time
+    FROM conversation_summaries
+    WHERE conversation_id = '${safeId}'
+    LIMIT 1;
+  `;
+  const ftsSql = `
+    SELECT chunk_index, chunk_first_step, chunk_last_step, user_step_byte_offsets, agent_step_byte_offsets, user_body, agent_body
+    FROM conversations_fts
+    WHERE conversation_id = '${safeId}'
+    ORDER BY chunk_index ASC;
+  `;
+
+  try {
+    const [metaRes, ftsRes] = await Promise.all([
+      runProcess(sqlite, ['-json', sqliteUri, metaSql], {
+        timeoutMs: 6000,
+        maxOutputBytes: 64 * 1024,
+      }),
+      runProcess(sqlite, ['-json', sqliteUri, ftsSql], {
+        timeoutMs: 8000,
+        maxOutputBytes: 4 * 1024 * 1024,
+      }),
+    ]);
+
+    const metaRows =
+      metaRes.exitCode === 0 && metaRes.stdout.trim()
+        ? (JSON.parse(metaRes.stdout) as Array<{
+            conversation_id: string;
+            title: string;
+            workspace_uris: string;
+            step_count: number;
+            last_modified_time: string;
+          }>)
+        : [];
+    const ftsRows =
+      ftsRes.exitCode === 0 && ftsRes.stdout.trim()
+        ? (JSON.parse(ftsRes.stdout) as Array<{
+            chunk_index: number;
+            chunk_first_step: number;
+            chunk_last_step: number;
+            user_step_byte_offsets: string;
+            agent_step_byte_offsets: string;
+            user_body: string;
+            agent_body: string;
+          }>)
+        : [];
+
+    if (!metaRows.length && !ftsRows.length) return null;
+
+    const events: Array<{ step: number; role: 'user' | 'agent'; text: string }> = [];
+    for (const row of ftsRows) {
+      for (const u of sliceBodyByByteOffsets(
+        row.user_body || '',
+        row.user_step_byte_offsets || '',
+      )) {
+        events.push({ step: u.step, role: 'user', text: u.text });
+      }
+      for (const a of sliceBodyByByteOffsets(
+        row.agent_body || '',
+        row.agent_step_byte_offsets || '',
+      )) {
+        events.push({ step: a.step, role: 'agent', text: a.text });
+      }
+    }
+
+    events.sort((a, b) => a.step - b.step || (a.role === 'user' ? -1 : 1));
+
+    const turns: AntigravityHistoryTurn[] = [];
+    let currentTurn: AntigravityHistoryTurn | null = null;
+    for (const ev of events) {
+      if (ev.role === 'user') {
+        currentTurn = { stepIndex: ev.step, prompt: ev.text, response: '' };
+        turns.push(currentTurn);
+      } else {
+        if (!currentTurn) {
+          currentTurn = { stepIndex: ev.step, prompt: '（历史会话上下文）', response: ev.text };
+          turns.push(currentTurn);
+        } else {
+          currentTurn.response = currentTurn.response
+            ? `${currentTurn.response}\n\n${ev.text}`
+            : ev.text;
+        }
+      }
+    }
+
+    const meta = metaRows[0];
+    return {
+      conversationId: conversationId.trim(),
+      title: (meta?.title || '').trim() || '未命名会话',
+      workspace: parseWorkspaceUri(meta?.workspace_uris || ''),
+      stepCount: Number(meta?.step_count) || 0,
+      lastModifiedTime: meta?.last_modified_time || '',
+      turns,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function readConversationContentForCompress(conversationId: string): Promise<{
   title: string;
   preview: string;
@@ -926,7 +1166,8 @@ async function readConversationContentForCompress(conversationId: string): Promi
     LIMIT 1;
   `;
   try {
-    const res = await runProcess(sqlite, ['-readonly', '-json', dbPath, sql], {
+    const sqliteUri = `file:${dbPath}?mode=ro&immutable=1`;
+    const res = await runProcess(sqlite, ['-json', sqliteUri, sql], {
       timeoutMs: 8000,
       maxOutputBytes: 1024 * 1024,
     });
@@ -1079,6 +1320,9 @@ export interface StreamTaskCallbacks {
     textDelta?: string;
     thinkingDelta?: string;
     toolName?: string;
+    toolParameters?: Record<string, unknown>;
+    toolOutput?: string;
+    durationSeconds?: number;
     tokensPerSec: number;
     ttftMs: number | null;
     usage?: {
@@ -1256,6 +1500,11 @@ export async function startAntigravityTaskStream(
         text_delta?: string;
         thinking_delta?: string;
         tool_name?: string;
+        tool_info?: {
+          name?: string;
+          parameters?: Record<string, unknown>;
+          output?: string;
+        };
         duration_seconds?: number;
         usage?: {
           input_tokens?: number;
@@ -1272,7 +1521,20 @@ export async function startAntigravityTaskStream(
       const state = String(su.state || '');
       const textDelta = typeof su.text_delta === 'string' ? su.text_delta : undefined;
       const thinkingDelta = typeof su.thinking_delta === 'string' ? su.thinking_delta : undefined;
-      const toolName = typeof su.tool_name === 'string' ? su.tool_name : undefined;
+      const toolName =
+        typeof su.tool_name === 'string'
+          ? su.tool_name
+          : typeof su.tool_info?.name === 'string'
+            ? su.tool_info.name
+            : undefined;
+      const toolParameters =
+        su.tool_info?.parameters && typeof su.tool_info.parameters === 'object'
+          ? su.tool_info.parameters
+          : undefined;
+      const toolOutput =
+        typeof su.tool_info?.output === 'string' ? su.tool_info.output.slice(0, 6000) : undefined;
+      const durationSeconds =
+        typeof su.duration_seconds === 'number' ? su.duration_seconds : undefined;
 
       if (textDelta) {
         if (firstTokenAt === null) {
@@ -1306,32 +1568,44 @@ export async function startAntigravityTaskStream(
         task.tokensPerSec = Number((task.outputTokens / genSec).toFixed(1));
       }
 
-      // Record or update step summary
+      // Record or update rich step summary (thinking phases + tool calls + output)
+      const effectiveStepType =
+        stepType === 'agent_response' && !textDelta && (su.usage?.thinking_tokens ?? 0) > 0
+          ? 'thinking'
+          : stepType;
       const existingStep = task.steps.find((s) => s.stepIndex === stepIndex);
       if (existingStep) {
         existingStep.state = state || existingStep.state;
+        if (effectiveStepType) existingStep.stepType = effectiveStepType;
         if (toolName) existingStep.toolName = toolName;
-        if (typeof su.duration_seconds === 'number') {
-          existingStep.durationSeconds = su.duration_seconds;
-        }
-      } else if (stepType && stepType !== 'user_input') {
+        if (toolParameters) existingStep.toolParameters = toolParameters;
+        if (toolOutput) existingStep.toolOutput = toolOutput;
+        if (su.usage?.thinking_tokens) existingStep.thinkingTokens = su.usage.thinking_tokens;
+        if (durationSeconds !== undefined) existingStep.durationSeconds = durationSeconds;
+      } else if (effectiveStepType && effectiveStepType !== 'user_input') {
         task.steps.push({
           stepIndex,
-          stepType,
+          stepType: effectiveStepType,
           state,
           toolName,
-          durationSeconds: su.duration_seconds,
+          toolParameters,
+          toolOutput,
+          thinkingTokens: su.usage?.thinking_tokens,
+          durationSeconds,
         });
       }
 
       callbacks.onDelta?.({
         taskId,
         stepIndex,
-        stepType,
+        stepType: effectiveStepType,
         state,
         textDelta,
         thinkingDelta,
         toolName,
+        toolParameters,
+        toolOutput,
+        durationSeconds,
         tokensPerSec: task.tokensPerSec,
         ttftMs: task.ttftMs,
         usage:

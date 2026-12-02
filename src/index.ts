@@ -1318,7 +1318,9 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             'Content-Type': 'text/event-stream; charset=utf-8',
             'Cache-Control': 'no-cache, no-transform',
             Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
           });
+          res.flushHeaders?.();
           writeSseEvent(res, 'snapshot', {
             entries: runtimeLogger.list(Number.isFinite(limit) ? limit : 200),
           });
