@@ -1,82 +1,114 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  ArrowUpCircle,
+  AlertCircle,
+  ArrowUpRight,
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
+  Coins,
   Copy,
-  Cpu,
-  FolderPlus,
+  Download,
+  ExternalLink,
+  FolderOpen,
   Gauge,
+  History,
   Link2,
-  Link2Off,
   Loader2,
   MessageSquare,
   Minimize2,
+  Palette,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   Send,
-  Settings2,
-  SlidersHorizontal,
+  Shield,
   Sparkles,
   Square,
-  TerminalSquare,
-  XCircle,
+  Unlink,
+  User,
+  Wrench,
+  X,
   Zap,
 } from 'lucide-react';
-import { apiFetch, callTool } from '../lib/api';
-import type { SanitizedConfig, ViewKey } from '../types';
-import {
-  Badge,
-  Button,
-  Card,
-  inputCls,
-  ModalDialog,
-  SegmentedTabs,
-  Select,
-} from '../components/ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { Select } from '../components/Select';
+import { apiFetch, callTool, consumeSseStream } from '../lib/api';
+import type { SanitizedConfig } from '../types';
 
-interface ModelPreset {
+type NavView =
+  'overview' | 'files' | 'terminal' | 'antigravity' | 'ops' | 'logs' | 'config' | 'settings';
+
+type PrismThemeKey = 'obsidian' | 'charcoal' | 'crystal' | 'alabaster';
+
+const PRISM_THEME_STORAGE_KEY = 'geminidesk_prism_theme';
+
+const PRISM_THEMES: Array<{
+  key: PrismThemeKey;
+  label: string;
+  isDark: boolean;
+  swatch: string;
+}> = [
+  { key: 'obsidian', label: 'Obsidian Dark', isDark: true, swatch: '#0E0E11' },
+  { key: 'charcoal', label: 'Warm Charcoal', isDark: true, swatch: '#141413' },
+  { key: 'crystal', label: 'Daylight Crystal', isDark: false, swatch: '#E8EEF6' },
+  { key: 'alabaster', label: 'Warm Alabaster', isDark: false, swatch: '#EBE6DC' },
+];
+
+interface OfficialModelInfo {
   id: string;
   label: string;
   provider: string;
+  family: string;
+  effort: string;
   contextWindow: number;
   tag: string;
+  accent: 'cobalt' | 'iris' | 'amber' | 'emerald' | 'slate';
 }
 
-interface QuotaMetrics {
-  limits: {
-    dailyTokenLimit: number;
-    monthlyTokenLimit: number;
-    dailyTaskLimit: number;
-  };
+interface OfficialQuotaBucket {
+  id: string;
+  name: string;
+  description: string;
+  window: string;
+  remainingFraction: number;
+  remainingPercent: number;
+  resetTime: string;
+}
+
+interface OfficialQuotaGroup {
+  name: string;
+  description: string;
+  buckets: OfficialQuotaBucket[];
+}
+
+interface OfficialQuotaInfo {
+  source: 'official' | 'unavailable';
+  fetchedAt: string;
+  description: string;
+  groups: OfficialQuotaGroup[];
+  credits: {
+    remainingCredits: number;
+    upgradeUri: string | null;
+  } | null;
+  error?: string;
+}
+
+interface LocalTelemetry {
   today: {
     date: string;
     inputTokens: number;
     outputTokens: number;
+    thinkingTokens: number;
+    cacheReadTokens: number;
     totalTokens: number;
-    remainingTokens: number;
-    tokenUsedPercent: number;
     tasks: number;
     successTasks: number;
-    remainingTasks: number;
-    taskUsedPercent: number;
-  };
-  month: {
-    month: string;
-    totalTokens: number;
-    tasks: number;
-    remainingTokens: number;
-    tokenUsedPercent: number;
-  };
-  lifetime: {
-    inputTokens: number;
-    outputTokens: number;
-    totalTokens: number;
-    tasks: number;
   };
   speed: {
     currentTokPerSec: number;
@@ -93,55 +125,28 @@ interface QuotaMetrics {
   };
 }
 
-interface AntigravityStatusRes {
+interface AntigravityStatusData {
   enabled: boolean;
   installed: boolean;
-  binaryPath: string | null;
+  binaryPath: string;
   version: string | null;
-  appInstalled: boolean;
   activeModel: string;
-  activeModelMeta: ModelPreset;
-  availableModels: ModelPreset[];
+  activeModelMeta: OfficialModelInfo;
+  availableModels: OfficialModelInfo[];
+  modelsSource: 'official' | 'fallback';
+  officialQuota: OfficialQuotaInfo;
   defaultWorkspace: string;
   defaultTimeoutSec: number;
-  autoApprovePermissions: boolean;
-  sandbox: boolean;
-  runningTasks: number;
-  probeError: string | null;
-  metrics: QuotaMetrics;
-}
-
-interface AntigravityTaskSummary {
-  id: string;
-  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'timeout';
-  workspace: string;
-  model: string;
-  conversationId: string | null;
-  promptPreview: string;
-  startedAt: string;
-  finishedAt: string | null;
-  durationMs: number;
-  exitCode: number | null;
-  outputLength: number;
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  ttftMs: number | null;
-  tokensPerSec: number;
-  error: string | null;
-}
-
-interface AntigravityTaskDetail extends AntigravityTaskSummary {
-  prompt: string;
-  addDirs: string[];
-  continueLatest: boolean;
   autoApprove: boolean;
   sandbox: boolean;
-  stdout: string;
-  stderr: string;
+  runningTasks: number;
+  recentTaskCount: number;
+  conversationCount: number;
+  quota: LocalTelemetry;
+  installHint: string | null;
 }
 
-interface ConversationInfo {
+interface ConversationItem {
   id: string;
   title: string;
   preview: string;
@@ -157,62 +162,257 @@ interface ConversationInfo {
   occupancyPercent: number;
 }
 
+interface TaskSummary {
+  id: string;
+  prompt: string;
+  workspace: string;
+  conversationId: string | null;
+  model: string;
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'timeout';
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number;
+  exitCode: number | null;
+  inputTokens: number;
+  outputTokens: number;
+  thinkingTokens?: number;
+  cacheReadTokens?: number;
+  totalTokens: number;
+  usageSource?: 'official' | 'estimated';
+  ttftMs: number | null;
+  tokensPerSec: number;
+  outputPreview: string;
+  error: string | null;
+}
+
+interface TaskDetail extends TaskSummary {
+  promptFull?: string;
+  stdout: string;
+  thinking?: string;
+  stderr: string;
+  steps?: Array<{
+    stepIndex: number;
+    stepType: string;
+    state: string;
+    toolName?: string;
+    durationSeconds?: number;
+  }>;
+}
+
+interface ChatTurn {
+  id: string;
+  prompt: string;
+  response: string;
+  thinking: string;
+  stderr: string;
+  error: string | null;
+  model: string;
+  workspace: string;
+  conversationId: string | null;
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'timeout';
+  startedAt: string;
+  durationMs: number;
+  ttftMs: number | null;
+  tokensPerSec: number;
+  usageSource: 'official' | 'estimated';
+  usage: {
+    inputTokens: number;
+    outputTokens: number;
+    thinkingTokens: number;
+    cacheReadTokens: number;
+    totalTokens: number;
+  };
+  steps: Array<{
+    stepIndex: number;
+    stepType: string;
+    state: string;
+    toolName?: string;
+  }>;
+}
+
 interface CompressResult {
-  ok: boolean;
+  success: boolean;
   conversationId: string;
   title: string;
   workspace: string;
-  durationMs: number;
-  beforeTokens: number;
-  afterTokens: number;
+  mode: string;
+  originalTokens: number;
+  compressedTokens: number;
   savedTokens: number;
   savedPercent: number;
-  summary: string;
+  compressedSummary: string;
+  message?: string;
 }
 
-const STATUS_META: Record<
-  AntigravityTaskSummary['status'],
-  { label: string; tone: 'info' | 'ok' | 'err' | 'warn' | 'neutral' }
-> = {
-  running: { label: '执行中', tone: 'info' },
-  completed: { label: '已完成', tone: 'ok' },
-  failed: { label: '失败', tone: 'err' },
-  cancelled: { label: '已中止', tone: 'warn' },
-  timeout: { label: '超时', tone: 'warn' },
-};
+function formatNumber(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 10_000) return `${(n / 1_000).toFixed(1)}K`;
+  return Math.round(n).toLocaleString();
+}
 
-const PROMPT_TEMPLATES = [
+function formatDuration(ms: number): string {
+  if (!ms || ms < 0) return '0s';
+  if (ms < 1000) return `${ms}ms`;
+  const sec = ms / 1000;
+  if (sec < 60) return `${sec.toFixed(1)}s`;
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return `${m}m ${s}s`;
+}
+
+function formatResetCountdown(
+  isoTime: string,
+  nowMs: number,
+): { countdown: string; exact: string } {
+  if (!isoTime) return { countdown: '—', exact: '' };
+  const target = new Date(isoTime).getTime();
+  if (Number.isNaN(target)) return { countdown: '—', exact: isoTime };
+  const exact = new Date(target).toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const diffSec = Math.floor((target - nowMs) / 1000);
+  if (diffSec <= 0) return { countdown: '即将重置', exact };
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  if (days > 0) return { countdown: `${days}天 ${hours}小时`, exact };
+  if (hours > 0) return { countdown: `${hours}小时 ${mins}分`, exact };
+  return { countdown: `${Math.max(1, mins)}分钟`, exact };
+}
+
+function formatRelTime(iso: string): string {
+  if (!iso) return '';
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return iso;
+  const diffMin = Math.floor((Date.now() - ts) / 60000);
+  if (diffMin < 1) return '刚刚';
+  if (diffMin < 60) return `${diffMin} 分钟前`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} 小时前`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay} 天前`;
+  return new Date(ts).toLocaleDateString('zh-CN');
+}
+
+function getBucketTone(remainingPercent: number): string {
+  if (remainingPercent <= 15) return '#f43f5e';
+  if (remainingPercent <= 35) return '#f59e0b';
+  return '#10b981';
+}
+
+function getInitialPrismTheme(): PrismThemeKey {
+  try {
+    const saved = localStorage.getItem(PRISM_THEME_STORAGE_KEY) as PrismThemeKey | null;
+    if (saved && PRISM_THEMES.some((t) => t.key === saved)) return saved;
+  } catch {
+    // ignore
+  }
+  const htmlTheme = document.documentElement.getAttribute('data-theme');
+  if (htmlTheme === 'light') return 'crystal';
+  if (htmlTheme === 'dark') return 'obsidian';
+  return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'crystal' : 'obsidian';
+}
+
+/** Obsidian Prism 标志性 512K 浅水上下文玻璃瓶指示器 */
+function ContextVial({
+  percent,
+  usedTokens,
+  contextWindow,
+  onClick,
+}: {
+  percent: number;
+  usedTokens: number;
+  contextWindow: number;
+  onClick: () => void;
+}) {
+  const clamped = Math.max(4, Math.min(100, percent));
+  const fillColor = percent >= 80 ? '#f43f5e' : percent >= 50 ? '#f59e0b' : 'var(--prism-accent)';
+  const fillHeight = Math.round((clamped / 100) * 20);
+  const fillY = 24 - fillHeight;
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={`上下文占用 ${percent}% (${formatNumber(usedTokens)} / ${formatNumber(contextWindow)}) — 点击查看详情与压缩`}
+      className="inline-flex items-center gap-2 rounded-xl border px-2.5 py-1 text-xs transition hover:opacity-90"
+      style={{
+        borderColor: 'var(--prism-border-strong)',
+        background: 'var(--prism-surface-2)',
+        color: 'var(--prism-text)',
+      }}
+    >
+      <svg width="16" height="24" viewBox="0 0 18 28" className="shrink-0">
+        <defs>
+          <clipPath id="prism-vial-clip">
+            <rect x="3" y="4" width="12" height="20" rx="5" />
+          </clipPath>
+        </defs>
+        <rect
+          x="3"
+          y="4"
+          width="12"
+          height="20"
+          rx="5"
+          fill="none"
+          stroke="currentColor"
+          strokeOpacity="0.28"
+          strokeWidth="1.4"
+        />
+        <g clipPath="url(#prism-vial-clip)">
+          <rect
+            x="3"
+            y={fillY}
+            width="12"
+            height={fillHeight + 2}
+            fill={fillColor}
+            fillOpacity="0.72"
+          />
+          <ellipse cx="9" cy={fillY} rx="6" ry="1.4" fill={fillColor} fillOpacity="0.95" />
+        </g>
+        <rect x="6" y="1.5" width="6" height="2.5" rx="1" fill="currentColor" fillOpacity="0.32" />
+      </svg>
+      <div className="text-left leading-tight">
+        <div className="font-mono text-[11px] font-semibold">{percent.toFixed(1)}%</div>
+        <div className="text-[10px]" style={{ color: 'var(--prism-text-dim)' }}>
+          {formatNumber(contextWindow)} 上下文
+        </div>
+      </div>
+    </button>
+  );
+}
+
+const STARTER_PROMPTS = [
   {
-    label: '代码体检与修复',
-    prompt: '请检查当前项目的类型错误、潜在 Bug 和代码异味，直接修复后运行类型检查或测试验证。',
+    title: '架构解析 + Mermaid 流程图',
+    desc: '自动梳理项目模块并绘制可视化 Mermaid 架构流程图',
+    prompt:
+      '请分析当前工作区的核心架构，用清晰的 Markdown 表格总结关键模块职责，并用一个 `mermaid` 流程图画出核心请求与数据流转过程。',
   },
   {
-    label: '补充单元测试',
-    prompt: '请分析核心模块的关键逻辑，为其补充高质量的单元测试并执行测试确认全部通过。',
+    title: '代码质量深度审查',
+    desc: '排查潜在 Bug、类型安全、性能瓶颈与改进建议',
+    prompt:
+      '请检查当前项目近期的关键代码变更，按高/中/低优先级用 Markdown 列表指出潜在 Bug、边界情况和性能优化建议。',
   },
   {
-    label: 'Git 变更审查',
-    prompt: '请审查当前 git status 与 git diff 中的改动，指出潜在风险并优化代码实现。',
+    title: 'Git 变更与发布说明',
+    desc: '归纳最近提交并生成标准 Changelog 文档',
+    prompt:
+      '请查看当前仓库最近 5 次 Git 提交，用标准 Markdown 格式生成一份清晰的版本变更日志（包含新增功能、修复项与影响范围）。',
   },
   {
-    label: '注释与文档完善',
-    prompt: '请梳理关键导出函数与配置项，补充清晰的中文注释并同步更新项目文档。',
+    title: '端到端流程时序图',
+    desc: '生成主要接口调用链路的 Mermaid SequenceDiagram',
+    prompt:
+      '请梳理当前项目中前端到后端的核心交互链路，输出一段 `mermaid` sequenceDiagram 时序图并附关键文件说明。',
   },
 ];
-
-function formatTokens(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return '0';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 10_000) return `${(n / 1_000).toFixed(1)}k`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(2)}k`;
-  return String(Math.round(n));
-}
-
-function barColor(percent: number): string {
-  if (percent >= 85) return 'bg-rose-500';
-  if (percent >= 65) return 'bg-amber-500';
-  return 'bg-emerald-500';
-}
 
 export function AntigravityView({
   config,
@@ -221,173 +421,136 @@ export function AntigravityView({
   notify,
 }: {
   config: SanitizedConfig | null;
-  onConfigUpdated: (next: SanitizedConfig) => void;
-  onJumpView: (view: ViewKey) => void;
-  notify: (msg: string, tone?: 'ok' | 'err' | 'info') => void;
+  onConfigUpdated?: (cfg: SanitizedConfig) => void;
+  onJumpView: (view: NavView) => void;
+  notify: (msg: string, type?: 'ok' | 'err' | 'info') => void;
 }) {
-  const [status, setStatus] = useState<AntigravityStatusRes | null>(null);
-  const [tasks, setTasks] = useState<AntigravityTaskSummary[]>([]);
-  const [conversations, setConversations] = useState<ConversationInfo[]>([]);
-  const [leftTab, setLeftTab] = useState<'conversations' | 'tasks'>('conversations');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'running' | 'completed' | 'failed'>(
-    'all',
-  );
-  const [searchText, setSearchText] = useState('');
+  const [prismTheme, setPrismTheme] = useState<PrismThemeKey>(getInitialPrismTheme);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
 
-  // Linked conversation & selected task
-  const [linkedConv, setLinkedConv] = useState<ConversationInfo | null>(null);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [selectedDetail, setSelectedDetail] = useState<AntigravityTaskDetail | null>(null);
-
-  // Composer state
-  const [workspace, setWorkspace] = useState(
-    config?.antigravity?.defaultWorkspace || config?.terminal?.defaultCwd || '',
-  );
-  const [addDirsText, setAddDirsText] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const [continueLatest, setContinueLatest] = useState(false);
-  const [autoApprove, setAutoApprove] = useState(
-    config?.antigravity?.autoApprovePermissions !== false,
-  );
-  const [sandbox, setSandbox] = useState(Boolean(config?.antigravity?.sandbox));
-  const [timeoutSec, setTimeoutSec] = useState(
-    String(config?.antigravity?.defaultTimeoutSec ?? 300),
-  );
-  const [runAsync, setRunAsync] = useState(true);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-
-  // Busy flags & modals
-  const [dispatching, setDispatching] = useState(false);
+  const [status, setStatus] = useState<AntigravityStatusData | null>(null);
+  const [loadingStatus, setLoadingStatus] = useState(false);
+  const [refreshingOfficial, setRefreshingOfficial] = useState(false);
   const [switchingModel, setSwitchingModel] = useState(false);
-  const [updatingAgy, setUpdatingAgy] = useState(false);
+  const [updatingCli, setUpdatingCli] = useState(false);
+
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [convSearch, setConvSearch] = useState('');
+  const [tasks, setTasks] = useState<TaskSummary[]>([]);
+  const [leftTab, setLeftTab] = useState<'conversations' | 'history'>('conversations');
+
+  const [linkedConv, setLinkedConv] = useState<ConversationItem | null>(null);
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Composer states
+  const [prompt, setPrompt] = useState('');
+  const [workspace, setWorkspace] = useState('');
+  const [execMode, setExecMode] = useState<'auto' | 'plan' | 'accept-edits'>('auto');
+  const [effort, setEffort] = useState<string>('');
+  const [autoApprove, setAutoApprove] = useState(false);
+  const [sandbox, setSandbox] = useState(false);
+  const [showWorkspaceBar, setShowWorkspaceBar] = useState(false);
+
+  // Modals / Popovers
+  const [vialPopoverOpen, setVialPopoverOpen] = useState(false);
   const [compressingId, setCompressingId] = useState<string | null>(null);
   const [compressResult, setCompressResult] = useState<CompressResult | null>(null);
-  const [copiedOutput, setCopiedOutput] = useState(false);
+  const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
+  const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
 
-  // Quota modal state
-  const [quotaModalOpen, setQuotaModalOpen] = useState(false);
-  const [dailyTokenLimitInput, setDailyTokenLimitInput] = useState('500000');
-  const [monthlyTokenLimitInput, setMonthlyTokenLimitInput] = useState('10000000');
-  const [dailyTaskLimitInput, setDailyTaskLimitInput] = useState('100');
-  const [savingQuota, setSavingQuota] = useState(false);
+  // Live clock for official reset countdowns
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const isPrismDark = useMemo(
+    () => PRISM_THEMES.find((t) => t.key === prismTheme)?.isDark ?? true,
+    [prismTheme],
+  );
+
+  const selectPrismTheme = (key: PrismThemeKey) => {
+    setPrismTheme(key);
+    setThemeMenuOpen(false);
+    try {
+      localStorage.setItem(PRISM_THEME_STORAGE_KEY, key);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
-    if (!config) return;
-    setWorkspace(
-      (prev) => prev || config.antigravity?.defaultWorkspace || config.terminal.defaultCwd || '',
-    );
-    if (config.antigravity) {
-      setAutoApprove(config.antigravity.autoApprovePermissions);
-      setSandbox(config.antigravity.sandbox);
-      setTimeoutSec(String(config.antigravity.defaultTimeoutSec));
-      if (config.antigravity.dailyTokenLimit) {
-        setDailyTokenLimitInput(String(config.antigravity.dailyTokenLimit));
-      }
-      if (config.antigravity.monthlyTokenLimit) {
-        setMonthlyTokenLimitInput(String(config.antigravity.monthlyTokenLimit));
-      }
-      if (config.antigravity.dailyTaskLimit) {
-        setDailyTaskLimitInput(String(config.antigravity.dailyTaskLimit));
-      }
+    if (config?.antigravity) {
+      const agyCfg = config.antigravity;
+      setWorkspace((prev) => prev || agyCfg.defaultWorkspace || config.terminal.defaultCwd);
+      setAutoApprove(agyCfg.autoApprovePermissions);
+      setSandbox(agyCfg.sandbox);
     }
   }, [config]);
 
-  const loadData = useCallback(async () => {
-    try {
-      const [st, list, convs] = await Promise.all([
-        callTool<AntigravityStatusRes>('antigravity_status', {}),
-        callTool<{ tasks: AntigravityTaskSummary[] }>('antigravity_list_tasks', { limit: 40 }),
-        callTool<{ conversations: ConversationInfo[] }>('antigravity_list_conversations', {
-          limit: 30,
-        }).catch(() => ({ conversations: [] })),
-      ]);
-      setStatus(st);
-      setTasks(list.tasks || []);
-      setConversations(convs.conversations || []);
-    } catch (err) {
-      notify((err as Error).message, 'err');
-    }
-  }, [notify]);
-
-  const loadDetail = useCallback(async (id: string) => {
-    try {
-      const detail = await callTool<AntigravityTaskDetail>('antigravity_get_task', { taskId: id });
-      setSelectedDetail(detail);
-    } catch {
-      // ignore transient polling errors
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
-
-  useEffect(() => {
-    if (!selectedTaskId) return;
-    void loadDetail(selectedTaskId);
-  }, [selectedTaskId, loadDetail]);
-
-  useEffect(() => {
-    const hasRunning =
-      tasks.some((t) => t.status === 'running') || selectedDetail?.status === 'running';
-    if (!hasRunning) return;
-    const timer = setInterval(() => {
-      void loadData();
-      if (selectedTaskId) void loadDetail(selectedTaskId);
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [tasks, selectedDetail?.status, selectedTaskId, loadData, loadDetail]);
-
-  const filteredConversations = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter(
-      (c) =>
-        c.title.toLowerCase().includes(q) ||
-        c.workspace.toLowerCase().includes(q) ||
-        c.id.toLowerCase().includes(q),
-    );
-  }, [conversations, searchText]);
-
-  const filteredTasks = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    return tasks.filter((t) => {
-      if (statusFilter === 'running' && t.status !== 'running') return false;
-      if (statusFilter === 'completed' && t.status !== 'completed') return false;
-      if (
-        statusFilter === 'failed' &&
-        t.status !== 'failed' &&
-        t.status !== 'timeout' &&
-        t.status !== 'cancelled'
-      ) {
-        return false;
+  const loadAll = useCallback(
+    async (forceOfficialRefresh = false) => {
+      if (forceOfficialRefresh) setRefreshingOfficial(true);
+      else setLoadingStatus(true);
+      try {
+        const [st, convRes, taskRes] = await Promise.all([
+          callTool<AntigravityStatusData>('antigravity_status', {
+            forceRefresh: forceOfficialRefresh,
+          }),
+          callTool<{ conversations: ConversationItem[] }>('antigravity_list_conversations', {
+            limit: 40,
+          }).catch(() => ({ conversations: [] })),
+          callTool<{ tasks: TaskSummary[] }>('antigravity_list_tasks', { limit: 40 }).catch(() => ({
+            tasks: [],
+          })),
+        ]);
+        setStatus(st);
+        setConversations(convRes.conversations || []);
+        setTasks(taskRes.tasks || []);
+        if (st.defaultWorkspace) {
+          setWorkspace((prev) => prev || st.defaultWorkspace);
+        }
+        if (forceOfficialRefresh) {
+          notify('已同步官方模型列表与实时额度', 'ok');
+        }
+      } catch (err) {
+        notify((err as Error).message, 'err');
+      } finally {
+        setLoadingStatus(false);
+        setRefreshingOfficial(false);
       }
-      if (
-        q &&
-        !t.promptPreview.toLowerCase().includes(q) &&
-        !t.workspace.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [tasks, statusFilter, searchText]);
+    },
+    [notify],
+  );
+
+  useEffect(() => {
+    void loadAll(false);
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (streaming) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [turns, streaming]);
 
   const handleSwitchModel = async (modelId: string) => {
+    if (!modelId || modelId === status?.activeModel) return;
     setSwitchingModel(true);
     try {
-      const res = await callTool<{ ok: boolean; activeModel: string; modelMeta: ModelPreset }>(
-        'antigravity_switch_model',
-        { model: modelId, saveToFile: true },
+      await callTool('antigravity_switch_model', { model: modelId, saveToFile: true });
+      const freshCfg = await apiFetch<{ ok: true; config: SanitizedConfig }>('/api/config').catch(
+        () => null,
       );
-      if (res.ok) {
-        notify(`已切换协同模型：${res.modelMeta.label}`, 'ok');
-        const cfgRes = await apiFetch<{ ok: true; config: SanitizedConfig }>('/api/config').catch(
-          () => null,
-        );
-        if (cfgRes?.config) onConfigUpdated(cfgRes.config);
-        await loadData();
+      if (freshCfg?.config && onConfigUpdated) {
+        onConfigUpdated(freshCfg.config);
       }
+      await loadAll(false);
+      notify(`已切换官方模型：${modelId}`, 'ok');
     } catch (err) {
       notify((err as Error).message, 'err');
     } finally {
@@ -395,25 +558,274 @@ export function AntigravityView({
     }
   };
 
-  const handleLinkConversation = (conv: ConversationInfo) => {
-    setLinkedConv(conv);
-    setContinueLatest(false);
-    if (conv.workspace) {
-      setWorkspace(conv.workspace);
+  const handleUpdateCli = async () => {
+    setUpdatingCli(true);
+    try {
+      const res = await callTool<{
+        ok: boolean;
+        updated: boolean;
+        versionBefore: string | null;
+        versionAfter: string | null;
+        stdout: string;
+      }>('antigravity_update', {});
+      notify(
+        res.updated
+          ? `CLI 已更新：${res.versionBefore} → ${res.versionAfter}`
+          : `当前已是最新版本 (${res.versionAfter || res.versionBefore || 'agy'})`,
+        'ok',
+      );
+      await loadAll(true);
+    } catch (err) {
+      notify((err as Error).message, 'err');
+    } finally {
+      setUpdatingCli(false);
     }
-    notify(`已链接对话「${conv.title.slice(0, 24)}」，后续指令将在该会话上下文中执行`, 'ok');
   };
 
-  const handleCompressConversation = async (conv: ConversationInfo) => {
-    setCompressingId(conv.id);
+  const handleStopStream = async () => {
+    streamAbortRef.current?.abort();
+    if (activeTaskId) {
+      await apiFetch('/api/antigravity/cancel', {
+        method: 'POST',
+        body: JSON.stringify({ taskId: activeTaskId }),
+      }).catch(() => null);
+    }
+    setStreaming(false);
+    notify('已发送停止生成信号', 'info');
+  };
+
+  const handleSend = async (overridePrompt?: string) => {
+    const text = (overridePrompt ?? prompt).trim();
+    if (!text || streaming) return;
+
+    if (!overridePrompt) setPrompt('');
+
+    const turnId = `local_${Date.now()}`;
+    const currentModel = status?.activeModel || status?.availableModels?.[0]?.id || 'default';
+    const currentWorkspace = workspace.trim() || status?.defaultWorkspace || '';
+
+    const initialTurn: ChatTurn = {
+      id: turnId,
+      prompt: text,
+      response: '',
+      thinking: '',
+      stderr: '',
+      error: null,
+      model: currentModel,
+      workspace: currentWorkspace,
+      conversationId: linkedConv?.id || null,
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      durationMs: 0,
+      ttftMs: null,
+      tokensPerSec: 0,
+      usageSource: 'estimated',
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        thinkingTokens: 0,
+        cacheReadTokens: 0,
+        totalTokens: 0,
+      },
+      steps: [],
+    };
+
+    setTurns((prev) => [...prev, initialTurn]);
+    setStreaming(true);
+
+    const ctrl = new AbortController();
+    streamAbortRef.current = ctrl;
+
+    const patchTurn = (updater: (t: ChatTurn) => ChatTurn) => {
+      setTurns((prev) => prev.map((t) => (t.id === turnId ? updater(t) : t)));
+    };
+
+    try {
+      await consumeSseStream(
+        '/api/antigravity/stream',
+        {
+          method: 'POST',
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            prompt: text,
+            workspace: currentWorkspace || undefined,
+            model: currentModel !== 'default' ? currentModel : undefined,
+            effort: effort || undefined,
+            mode: execMode,
+            conversationId: linkedConv?.id || undefined,
+            autoApprove,
+            sandbox,
+          }),
+        },
+        (eventName, raw) => {
+          const data = (raw ?? {}) as Record<string, unknown>;
+          if (eventName === 'start') {
+            const tid = String(data.taskId || '');
+            if (tid) setActiveTaskId(tid);
+            patchTurn((t) => ({
+              ...t,
+              model: String(data.model || t.model),
+              workspace: String(data.workspace || t.workspace),
+            }));
+          } else if (eventName === 'init') {
+            const cid = String(data.conversationId || '');
+            patchTurn((t) => ({
+              ...t,
+              conversationId: cid || t.conversationId,
+              model: String(data.model || t.model),
+            }));
+            if (cid && !linkedConv) {
+              setLinkedConv({
+                id: cid,
+                title: text.slice(0, 36),
+                preview: text.slice(0, 120),
+                stepCount: 1,
+                status: 'ACTIVE',
+                workspace: currentWorkspace,
+                lastModifiedTime: new Date().toISOString(),
+                parentConversationId: null,
+                estimatedInputTokens: 0,
+                estimatedOutputTokens: 0,
+                estimatedTotalTokens: 0,
+                contextWindow: status?.activeModelMeta?.contextWindow || 512_000,
+                occupancyPercent: 0,
+              });
+            }
+          } else if (eventName === 'delta') {
+            const textDelta = typeof data.textDelta === 'string' ? data.textDelta : '';
+            const thinkingDelta = typeof data.thinkingDelta === 'string' ? data.thinkingDelta : '';
+            const stepIndex = Number(data.stepIndex ?? 0);
+            const stepType = String(data.stepType || '');
+            const state = String(data.state || '');
+            const toolName = typeof data.toolName === 'string' ? data.toolName : undefined;
+            const tokPerSec = Number(data.tokensPerSec ?? 0);
+            const ttftMs = typeof data.ttftMs === 'number' ? data.ttftMs : null;
+            const usageObj = data.usage as ChatTurn['usage'] | undefined;
+
+            patchTurn((t) => {
+              const nextSteps = [...t.steps];
+              if (stepType && stepType !== 'user_input') {
+                const idx = nextSteps.findIndex((s) => s.stepIndex === stepIndex);
+                if (idx >= 0) {
+                  nextSteps[idx] = {
+                    ...nextSteps[idx],
+                    state: state || nextSteps[idx].state,
+                    toolName: toolName || nextSteps[idx].toolName,
+                  };
+                } else {
+                  nextSteps.push({ stepIndex, stepType, state, toolName });
+                }
+              }
+              return {
+                ...t,
+                response: t.response + textDelta,
+                thinking: t.thinking + thinkingDelta,
+                tokensPerSec: tokPerSec || t.tokensPerSec,
+                ttftMs: ttftMs ?? t.ttftMs,
+                usage: usageObj ? usageObj : t.usage,
+                usageSource: usageObj ? 'official' : t.usageSource,
+                steps: nextSteps,
+              };
+            });
+          } else if (eventName === 'stderr') {
+            const errChunk = typeof data.text === 'string' ? data.text : '';
+            if (errChunk) {
+              patchTurn((t) => ({ ...t, stderr: t.stderr + errChunk }));
+            }
+          } else if (eventName === 'done') {
+            const finalUsage = data.usage as ChatTurn['usage'] | undefined;
+            const cid = typeof data.conversationId === 'string' ? data.conversationId : null;
+            patchTurn((t) => ({
+              ...t,
+              status: (data.status as ChatTurn['status']) || 'completed',
+              conversationId: cid || t.conversationId,
+              response:
+                typeof data.response === 'string' && data.response.length >= t.response.length
+                  ? data.response
+                  : t.response,
+              thinking:
+                typeof data.thinking === 'string' && data.thinking.length >= t.thinking.length
+                  ? data.thinking
+                  : t.thinking,
+              stderr: typeof data.stderr === 'string' ? data.stderr : t.stderr,
+              error: typeof data.error === 'string' ? data.error : null,
+              durationMs: Number(data.durationMs ?? t.durationMs),
+              ttftMs: typeof data.ttftMs === 'number' ? data.ttftMs : t.ttftMs,
+              tokensPerSec: Number(data.tokensPerSec ?? t.tokensPerSec),
+              usageSource: (data.usageSource as 'official' | 'estimated') || t.usageSource,
+              usage: finalUsage || t.usage,
+            }));
+          } else if (eventName === 'error') {
+            const msg = String(data.message || '流式执行异常');
+            patchTurn((t) => ({ ...t, status: 'failed', error: msg }));
+            notify(msg, 'err');
+          }
+        },
+      );
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        const msg = (err as Error).message || '流式连接中断';
+        patchTurn((t) => ({ ...t, status: 'failed', error: msg }));
+        notify(msg, 'err');
+      } else {
+        patchTurn((t) => ({ ...t, status: 'cancelled', error: '已手动停止生成' }));
+      }
+    } finally {
+      setStreaming(false);
+      setActiveTaskId(null);
+      streamAbortRef.current = null;
+      void loadAll(false);
+    }
+  };
+
+  const handleOpenHistoryTask = async (taskId: string) => {
+    try {
+      const detail = await callTool<TaskDetail>('antigravity_get_task', { taskId });
+      const turn: ChatTurn = {
+        id: detail.id,
+        prompt: detail.promptFull || detail.prompt,
+        response: detail.stdout || '',
+        thinking: detail.thinking || '',
+        stderr: detail.stderr || '',
+        error: detail.error,
+        model: detail.model,
+        workspace: detail.workspace,
+        conversationId: detail.conversationId,
+        status: detail.status,
+        startedAt: detail.startedAt,
+        durationMs: detail.durationMs,
+        ttftMs: detail.ttftMs,
+        tokensPerSec: detail.tokensPerSec,
+        usageSource: detail.usageSource || 'estimated',
+        usage: {
+          inputTokens: detail.inputTokens || 0,
+          outputTokens: detail.outputTokens || 0,
+          thinkingTokens: detail.thinkingTokens || 0,
+          cacheReadTokens: detail.cacheReadTokens || 0,
+          totalTokens: detail.totalTokens || 0,
+        },
+        steps: detail.steps || [],
+      };
+      setTurns([turn]);
+      if (detail.workspace) setWorkspace(detail.workspace);
+    } catch (err) {
+      notify((err as Error).message, 'err');
+    }
+  };
+
+  const handleCompressConversation = async (convId: string, useAiSummary = false) => {
+    setCompressingId(convId);
     try {
       const res = await callTool<CompressResult>('antigravity_compress_conversation', {
-        conversationId: conv.id,
-        workspace: conv.workspace || workspace || undefined,
+        conversationId: convId,
+        useAiSummary,
       });
+      if (!res.success) {
+        notify(res.message || '压缩失败', 'err');
+        return;
+      }
       setCompressResult(res);
-      notify(`对话压缩完成，释放约 ${res.savedPercent}% 上下文占用`, 'ok');
-      await loadData();
+      setVialPopoverOpen(false);
     } catch (err) {
       notify((err as Error).message, 'err');
     } finally {
@@ -421,977 +833,1510 @@ export function AntigravityView({
     }
   };
 
-  const handleDispatch = async (e?: React.FormEvent, overridePrompt?: string) => {
-    e?.preventDefault();
-    const effectivePrompt = (overridePrompt ?? prompt).trim();
-    if (!effectivePrompt) {
-      notify('请输入要发送给 Antigravity 模型的任务指令', 'err');
-      return;
-    }
-    const addDirs = addDirsText
-      .split(/[\n,]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+  const handleStartNewConversation = () => {
+    setLinkedConv(null);
+    setTurns([]);
+    setVialPopoverOpen(false);
+    notify('已开启全新对话', 'info');
+  };
 
-    setDispatching(true);
+  const handleCopyMarkdown = async (turn: ChatTurn) => {
     try {
-      const res = await callTool<{ taskId: string; status: string }>('antigravity_run_task', {
-        prompt: effectivePrompt,
-        workspace: workspace.trim() || undefined,
-        addDirs: addDirs.length > 0 ? addDirs : undefined,
-        continueLatest: linkedConv ? false : continueLatest,
-        conversationId: linkedConv ? linkedConv.id : undefined,
-        autoApprove,
-        sandbox,
-        timeoutSec: Math.min(1800, Math.max(15, Number(timeoutSec) || 300)),
-        async: runAsync,
-      });
-      setSelectedTaskId(res.taskId);
-      setLeftTab('tasks');
-      if (!overridePrompt) setPrompt('');
-      notify(
-        runAsync
-          ? `任务 ${res.taskId} 已派发给 Antigravity 后台执行`
-          : `任务 ${res.taskId} 已完成 (${res.status})`,
-        'ok',
-      );
-      await loadData();
-      await loadDetail(res.taskId);
-    } catch (err) {
-      notify((err as Error).message, 'err');
-    } finally {
-      setDispatching(false);
+      await navigator.clipboard.writeText(turn.response || '');
+      setCopiedTurnId(turn.id);
+      setTimeout(() => setCopiedTurnId(null), 1600);
+    } catch {
+      // ignore
     }
   };
 
-  const handleCancel = async (id: string) => {
-    try {
-      await callTool('antigravity_cancel_task', { taskId: id });
-      notify(`已中止任务 ${id}`, 'info');
-      await loadData();
-      if (selectedTaskId === id) await loadDetail(id);
-    } catch (err) {
-      notify((err as Error).message, 'err');
-    }
-  };
+  const filteredConversations = useMemo(() => {
+    const q = convSearch.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter(
+      (c) =>
+        c.title.toLowerCase().includes(q) ||
+        c.workspace.toLowerCase().includes(q) ||
+        c.id.toLowerCase().includes(q),
+    );
+  }, [conversations, convSearch]);
 
-  const handleUpdateAgy = async () => {
-    setUpdatingAgy(true);
-    try {
-      const res = await callTool<{
-        ok: boolean;
-        versionBefore: string | null;
-        versionAfter: string | null;
-        updated: boolean;
-        stdout: string;
-        stderr?: string;
-      }>('antigravity_update', {});
-      if (res.ok) {
-        notify(
-          res.updated
-            ? `Antigravity CLI 已更新：v${res.versionBefore} → v${res.versionAfter}`
-            : `Antigravity CLI 已是最新版本 (v${res.versionAfter || res.versionBefore || '-'})`,
-          'ok',
-        );
-      } else {
-        notify(res.stderr || res.stdout || 'Antigravity CLI 更新失败', 'err');
+  // Flatten official quota buckets from official /usage response
+  const officialBuckets = useMemo(() => {
+    const list: Array<OfficialQuotaBucket & { groupName: string; groupDesc: string }> = [];
+    for (const g of status?.officialQuota?.groups || []) {
+      for (const b of g.buckets || []) {
+        list.push({ ...b, groupName: g.name, groupDesc: g.description });
       }
-      await loadData();
-    } catch (err) {
-      notify((err as Error).message, 'err');
-    } finally {
-      setUpdatingAgy(false);
     }
-  };
+    return list;
+  }, [status]);
 
-  const handleSaveQuota = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingQuota(true);
-    try {
-      const res = await apiFetch<{ ok: true; config: SanitizedConfig }>('/api/config', {
-        method: 'PUT',
-        body: JSON.stringify({
-          antigravity: {
-            dailyTokenLimit: Math.max(1000, Number(dailyTokenLimitInput) || 500_000),
-            monthlyTokenLimit: Math.max(10_000, Number(monthlyTokenLimitInput) || 10_000_000),
-            dailyTaskLimit: Math.max(1, Number(dailyTaskLimitInput) || 100),
-          },
-        }),
-      });
-      await apiFetch('/api/config/save', { method: 'POST', body: '{}' });
-      onConfigUpdated(res.config);
-      setQuotaModalOpen(false);
-      notify('配额上限已保存并生效', 'ok');
-      await loadData();
-    } catch (err) {
-      notify((err as Error).message, 'err');
-    } finally {
-      setSavingQuota(false);
-    }
-  };
+  const activeContextInfo = useMemo(() => {
+    const cw = status?.activeModelMeta?.contextWindow || 512_000;
+    const latestTurnTokens = turns.length > 0 ? turns[turns.length - 1].usage.totalTokens : 0;
+    const used = Math.max(linkedConv?.estimatedTotalTokens || 0, latestTurnTokens);
+    const pct = Math.min(100, Number(((used / Math.max(10_000, cw)) * 100).toFixed(1)));
+    return { used, cw, pct };
+  }, [linkedConv, turns, status]);
 
-  const handleCopyOutput = async () => {
-    const text = selectedDetail?.stdout || selectedDetail?.stderr || '';
-    if (!text) return;
-    await navigator.clipboard.writeText(text);
-    setCopiedOutput(true);
-    notify('已复制执行输出', 'ok');
-    setTimeout(() => setCopiedOutput(false), 1500);
-  };
+  const modelSelectOptions = useMemo(() => {
+    const list = status?.availableModels || [];
+    return list.map((m) => ({
+      value: m.id,
+      label: m.label,
+      description: `${m.provider} · ${m.tag} · ${formatNumber(m.contextWindow)} 上下文`,
+    }));
+  }, [status]);
 
-  const metrics = status?.metrics;
-  const maxSeriesSpeed = useMemo(() => {
-    const arr = metrics?.speed.recentSeries || [];
-    return Math.max(1, ...arr.map((s) => s.tokPerSec));
-  }, [metrics]);
-
-  const inputRatio = useMemo(() => {
-    if (!metrics || metrics.today.totalTokens <= 0) return 50;
-    return Math.round((metrics.today.inputTokens / metrics.today.totalTokens) * 100);
-  }, [metrics]);
+  const disabled = config?.antigravity ? !config.antigravity.enabled : false;
 
   return (
-    <div className="space-y-4">
-      {/* Top Bar: Status + Model Quick Switch + Actions */}
-      <Card className="p-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm">
-            <Bot className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Antigravity 模型协同与余量中心
-              </h2>
-              {status ? (
-                <Badge tone={status.installed ? 'ok' : 'err'}>
-                  {status.installed ? (
-                    <>
-                      <CheckCircle2 className="h-3 w-3" />
-                      <span>agy v{status.version}</span>
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="h-3 w-3" />
-                      <span>未检测到 agy</span>
-                    </>
-                  )}
-                </Badge>
-              ) : (
-                <Badge tone="neutral">探测中...</Badge>
-              )}
-              {status?.activeModelMeta && (
-                <Badge tone="info">窗口 {formatTokens(status.activeModelMeta.contextWindow)}</Badge>
-              )}
-              {status && status.runningTasks > 0 && (
-                <Badge tone="warn">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  <span>{status.runningTasks} 运行中</span>
-                </Badge>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate font-mono">
-              {status?.binaryPath
-                ? `CLI: ${status.binaryPath} · 支持多对话链接、上下文压缩、Token 速度监控与网页端 Gemini 远程调度`
-                : status?.probeError || '请安装 Antigravity CLI (agy) 或在软件配置中指定路径'}
-            </p>
-          </div>
-        </div>
+    <div
+      className="prism-studio relative flex h-[calc(100vh-88px)] min-h-[680px] flex-col overflow-hidden rounded-2xl border transition-colors"
+      data-prism-theme={prismTheme}
+      style={{
+        background: 'var(--prism-canvas)',
+        borderColor: 'var(--prism-border-strong)',
+        color: 'var(--prism-text)',
+        boxShadow: 'var(--prism-shadow)',
+      }}
+    >
+      {/* Top Ambient Optical Rim Glow */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-28"
+        style={{ background: 'var(--prism-glow)' }}
+      />
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="w-60">
-            <Select
-              value={
-                status?.activeModel || config?.antigravity?.activeModel || 'gemini-3.1-pro-high'
-              }
-              onChange={(val) => void handleSwitchModel(val)}
-              disabled={switchingModel}
-              ariaLabel="快速切换模型"
-              className="w-full"
-              menuClassName="w-72"
-              options={(status?.availableModels || []).map((m) => ({
-                value: m.id,
-                label: m.label,
-                badge: m.tag,
-                description: `${m.provider} · 上下文 ${formatTokens(m.contextWindow)}`,
-              }))}
-            />
-          </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setQuotaModalOpen(true)}
-            icon={<SlidersHorizontal className="h-3.5 w-3.5 text-indigo-500" />}
-          >
-            配额设置
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={updatingAgy}
-            disabled={!status?.installed}
-            onClick={() => void handleUpdateAgy()}
-            icon={<ArrowUpCircle className="h-3.5 w-3.5 text-emerald-500" />}
-          >
-            更新 agy
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onJumpView('config')}
-            icon={<Settings2 className="h-3.5 w-3.5" />}
-          >
-            配置
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void loadData()}
-            icon={<RefreshCw className="h-3.5 w-3.5" />}
-          >
-            刷新
-          </Button>
-        </div>
-      </Card>
-
-      {/* Row 1: 4-Card Quota & Token Telemetry Dashboard */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <Gauge className="h-3.5 w-3.5 text-emerald-500" />
-              <span>今日 Token 余量</span>
-            </span>
-            <span className="font-mono tabular-nums">
-              {metrics ? `${(100 - metrics.today.tokenUsedPercent).toFixed(1)}%` : '--'}
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
-              {metrics ? formatTokens(metrics.today.remainingTokens) : '--'}
-            </span>
-            <span className="text-[11px] font-mono text-slate-400">
-              / {metrics ? formatTokens(metrics.limits.dailyTokenLimit) : '--'}
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div
-              className={`h-full rounded-full transition-all ${barColor(metrics?.today.tokenUsedPercent ?? 0)}`}
-              style={{ width: `${metrics?.today.tokenUsedPercent ?? 0}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-            <span>本月剩余 {metrics ? formatTokens(metrics.month.remainingTokens) : '--'}</span>
-            <span className="font-mono">
-              已用 {metrics ? `${metrics.month.tokenUsedPercent}%` : '--'}
-            </span>
-          </div>
-        </Card>
-
-        <Card className="p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <Cpu className="h-3.5 w-3.5 text-indigo-500" />
-              <span>Token 用量分布</span>
-            </span>
-            <span className="font-mono text-[11px]">
-              累计 {metrics ? formatTokens(metrics.lifetime.totalTokens) : '--'}
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
-              {metrics ? formatTokens(metrics.today.totalTokens) : '0'}
-            </span>
-            <span className="text-[11px] text-slate-400">今日总消耗</span>
-          </div>
-          <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div
-              className="h-full bg-sky-500 transition-all"
-              style={{ width: `${inputRatio}%` }}
-              title={`输入 Token (${inputRatio}%)`}
-            />
-            <div
-              className="h-full bg-violet-500 transition-all"
-              style={{ width: `${100 - inputRatio}%` }}
-              title={`输出 Token (${100 - inputRatio}%)`}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-sky-500" />入{' '}
-              {metrics ? formatTokens(metrics.today.inputTokens) : '0'}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-violet-500" />出{' '}
-              {metrics ? formatTokens(metrics.today.outputTokens) : '0'}
-            </span>
-          </div>
-        </Card>
-
-        <Card className="p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <Zap className="h-3.5 w-3.5 text-amber-500" />
-              <span>Token 输出速度</span>
-            </span>
-            <span className="font-mono text-[11px]">
-              TTFT{' '}
-              {metrics?.speed.avgTtftMs ? `${(metrics.speed.avgTtftMs / 1000).toFixed(2)}s` : '--'}
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
-              {metrics ? metrics.speed.currentTokPerSec.toFixed(1) : '0.0'}
-              <span className="ml-1 text-xs font-normal text-slate-400">tok/s</span>
-            </span>
-            <span className="text-[11px] font-mono text-slate-400">
-              均 {metrics?.speed.avgTokPerSec ?? 0} · 峰 {metrics?.speed.peakTokPerSec ?? 0}
-            </span>
-          </div>
-          <div className="flex h-7 items-end gap-1 pt-1" title="近期任务 Token 输出速度趋势">
-            {(metrics?.speed.recentSeries.length
-              ? metrics.speed.recentSeries
-              : Array(8).fill(null)
-            ).map((pt, idx) => {
-              const h = pt ? Math.max(14, Math.round((pt.tokPerSec / maxSeriesSpeed) * 100)) : 12;
-              return (
-                <div
-                  key={pt ? pt.taskId : `empty-${idx}`}
-                  className={`flex-1 rounded-t-sm transition-all ${
-                    pt
-                      ? pt.status === 'running'
-                        ? 'bg-indigo-500 animate-pulse'
-                        : 'bg-amber-400/85 dark:bg-amber-400/75'
-                      : 'bg-slate-200/70 dark:bg-slate-800'
-                  }`}
-                  style={{ height: `${h}%` }}
-                  title={
-                    pt ? `${pt.taskId}: ${pt.tokPerSec} tok/s (${pt.outputTokens} tok)` : '暂无数据'
-                  }
-                />
-              );
-            })}
-          </div>
-        </Card>
-
-        <Card className="p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <Activity className="h-3.5 w-3.5 text-sky-500" />
-              <span>今日任务配额</span>
-            </span>
-            <span className="font-mono text-[11px]">多对话 {conversations.length}</span>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
-              {metrics ? metrics.today.remainingTasks : '--'}
-              <span className="ml-1 text-xs font-normal text-slate-400">次剩余</span>
-            </span>
-            <span className="text-[11px] font-mono text-slate-400">
-              已用 {metrics?.today.tasks ?? 0} / {metrics?.limits.dailyTaskLimit ?? 100}
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div
-              className={`h-full rounded-full transition-all ${barColor(metrics?.today.taskUsedPercent ?? 0)}`}
-              style={{ width: `${metrics?.today.taskUsedPercent ?? 0}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-            <span>今日成功 {metrics?.today.successTasks ?? 0} 次</span>
-            <span className="font-mono">总计 {metrics?.lifetime.tasks ?? 0} 次</span>
-          </div>
-        </Card>
-      </div>
-
-      {/* Row 2: Main Split Workspace */}
-      <div className="grid gap-4 lg:grid-cols-12 items-start">
-        <Card className="p-3.5 lg:col-span-4 flex flex-col gap-3 lg:h-[660px]">
-          <div className="flex items-center justify-between gap-2">
-            <SegmentedTabs
-              value={leftTab}
-              onChange={setLeftTab}
-              items={[
-                { value: 'conversations', label: '多对话链接', badge: conversations.length },
-                { value: 'tasks', label: '任务记录', badge: tasks.length },
-              ]}
-            />
-          </div>
-
+      {/* =====================================================================
+          1. TOP PRISM COMMAND BAR (Official Model Picker + Palette + Actions)
+         ===================================================================== */}
+      <header
+        className="relative z-20 flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5 backdrop-blur-md"
+        style={{
+          borderColor: 'var(--prism-border)',
+          background: 'color-mix(in srgb, var(--prism-surface) 88%, transparent)',
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <input
-              type="search"
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder={
-                leftTab === 'conversations' ? '搜索对话标题、目录或 ID...' : '搜索任务指令...'
-              }
-              className={`${inputCls} min-w-0 flex-1`}
-            />
-            {leftTab === 'tasks' && (
+            <div
+              className="flex h-8 w-8 items-center justify-center rounded-xl border"
+              style={{
+                borderColor: 'var(--prism-border-strong)',
+                background: 'var(--prism-accent-soft)',
+                color: 'var(--prism-accent)',
+              }}
+            >
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold tracking-tight">Antigravity 协同工作室</span>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                  style={{
+                    background: status?.installed
+                      ? 'rgba(16, 185, 129, 0.14)'
+                      : 'rgba(244, 63, 94, 0.14)',
+                    color: status?.installed ? '#10b981' : '#f43f5e',
+                  }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ background: status?.installed ? '#10b981' : '#f43f5e' }}
+                  />
+                  {status?.installed ? status.version || 'agy 在线' : '未检测到 agy'}
+                </span>
+              </div>
+              <div className="text-[11px]" style={{ color: 'var(--prism-text-dim)' }}>
+                官方实时模型与额度 · 流式 Markdown &amp; Mermaid 流程图
+              </div>
+            </div>
+          </div>
+
+          {/* Official Model Quick-Switch */}
+          <div className="flex items-center gap-2">
+            <div className="w-60 sm:w-64">
               <Select
+                value={status?.activeModel || ''}
+                options={
+                  modelSelectOptions.length
+                    ? modelSelectOptions
+                    : [{ value: '', label: '正在加载官方模型...' }]
+                }
+                onChange={(v) => void handleSwitchModel(v)}
+                disabled={switchingModel || !status?.installed}
                 size="sm"
-                value={statusFilter}
-                onChange={(val) => setStatusFilter(val as typeof statusFilter)}
-                className="w-24 shrink-0"
-                options={[
-                  { value: 'all', label: '全部' },
-                  { value: 'running', label: '执行中' },
-                  { value: 'completed', label: '已完成' },
-                  { value: 'failed', label: '异常' },
-                ]}
               />
+            </div>
+            {status?.modelsSource === 'official' && (
+              <span
+                className="hidden items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium lg:inline-flex"
+                style={{
+                  borderColor: 'rgba(16,185,129,0.3)',
+                  background: 'rgba(16,185,129,0.1)',
+                  color: '#10b981',
+                }}
+                title="模型列表通过官方 agy models 实时获取"
+              >
+                官方接口
+              </span>
             )}
           </div>
+        </div>
 
-          <div className="flex-1 overflow-y-auto space-y-2 pr-0.5 max-h-[540px] lg:max-h-none">
-            {leftTab === 'conversations' ? (
-              filteredConversations.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-4 py-10 text-center text-xs text-slate-400 space-y-1.5">
-                  <MessageSquare className="mx-auto h-5 w-5 text-slate-300 dark:text-slate-600" />
-                  <div>未检测到本地 Antigravity 历史对话</div>
-                </div>
-              ) : (
-                filteredConversations.map((conv) => {
-                  const isLinked = linkedConv?.id === conv.id;
-                  const isCompressing = compressingId === conv.id;
-                  return (
-                    <div
-                      key={conv.id}
-                      className={`rounded-xl border p-3 text-xs space-y-2 transition ${
-                        isLinked
-                          ? 'border-indigo-500 bg-indigo-500/8 shadow-xs'
-                          : 'border-slate-200/85 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 hover:border-slate-300 dark:hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div
-                            className="font-semibold text-slate-900 dark:text-white truncate"
-                            title={conv.title}
-                          >
-                            {conv.title}
-                          </div>
-                          <div
-                            className="mt-0.5 font-mono text-[10px] text-slate-400 truncate"
-                            title={conv.workspace}
-                          >
-                            {conv.workspace || conv.id}
-                          </div>
-                        </div>
-                        <Badge tone={conv.occupancyPercent >= 70 ? 'warn' : 'neutral'}>
-                          {conv.stepCount} 步
-                        </Badge>
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                          <span>
-                            占用 {conv.occupancyPercent}% ({formatTokens(conv.estimatedTotalTokens)}{' '}
-                            tok)
-                          </span>
-                          <span>
-                            入 {formatTokens(conv.estimatedInputTokens)} / 出{' '}
-                            {formatTokens(conv.estimatedOutputTokens)}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
-                          <div
-                            className={`h-full rounded-full ${barColor(conv.occupancyPercent)}`}
-                            style={{ width: `${Math.max(2, conv.occupancyPercent)}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                        <span className="font-mono text-[10px] text-slate-400">
-                          {conv.id.slice(0, 8)}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="xs"
-                            loading={isCompressing}
-                            disabled={compressingId !== null}
-                            onClick={() => void handleCompressConversation(conv)}
-                            icon={<Minimize2 className="h-3 w-3 text-amber-500" />}
-                          >
-                            压缩
-                          </Button>
-                          {isLinked ? (
-                            <Button
-                              variant="soft"
-                              size="xs"
-                              onClick={() => setLinkedConv(null)}
-                              icon={<Link2Off className="h-3 w-3" />}
-                            >
-                              断开
-                            </Button>
-                          ) : (
-                            <Button
-                              variant="secondary"
-                              size="xs"
-                              onClick={() => handleLinkConversation(conv)}
-                              icon={<Link2 className="h-3 w-3 text-indigo-500" />}
-                            >
-                              链接续聊
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )
-            ) : filteredTasks.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 px-4 py-10 text-center text-xs text-slate-400 space-y-1.5">
-                <Sparkles className="mx-auto h-5 w-5 text-slate-300 dark:text-slate-600" />
-                <div>暂无协同任务记录</div>
-              </div>
-            ) : (
-              filteredTasks.map((t) => {
-                const meta = STATUS_META[t.status] || STATUS_META.completed;
-                const active = selectedTaskId === t.id;
-                return (
+        <div className="flex items-center gap-2">
+          {/* Obsidian Prism 4-Palette Theme Switcher */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setThemeMenuOpen((o) => !o)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition hover:opacity-90"
+              style={{
+                borderColor: 'var(--prism-border-strong)',
+                background: 'var(--prism-surface-2)',
+                color: 'var(--prism-text)',
+              }}
+              title="切换 Obsidian Prism 光学主题配色"
+            >
+              <Palette className="h-3.5 w-3.5" style={{ color: 'var(--prism-accent)' }} />
+              <span className="hidden sm:inline">
+                {PRISM_THEMES.find((t) => t.key === prismTheme)?.label}
+              </span>
+            </button>
+            {themeMenuOpen && (
+              <div
+                className="absolute right-0 top-9 z-40 w-44 rounded-xl border p-1.5 shadow-xl"
+                style={{
+                  background: 'var(--prism-surface)',
+                  borderColor: 'var(--prism-border-strong)',
+                }}
+              >
+                {PRISM_THEMES.map((t) => (
                   <button
-                    key={t.id}
+                    key={t.key}
                     type="button"
-                    onClick={() => setSelectedTaskId(t.id)}
-                    className={`w-full rounded-xl border p-3 text-left text-xs transition cursor-pointer ${
-                      active
-                        ? 'border-indigo-500 bg-indigo-500/8 shadow-xs'
-                        : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/70 dark:hover:bg-slate-800/50'
-                    }`}
+                    onClick={() => selectPrismTheme(t.key)}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition hover:opacity-85"
+                    style={{
+                      background: prismTheme === t.key ? 'var(--prism-accent-soft)' : 'transparent',
+                      color: prismTheme === t.key ? 'var(--prism-accent)' : 'var(--prism-text)',
+                    }}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                        {t.id}
-                      </span>
-                      <Badge tone={meta.tone}>
-                        {t.status === 'running' && <Loader2 className="h-3 w-3 animate-spin" />}
-                        <span>{meta.label}</span>
-                      </Badge>
-                    </div>
-                    <p className="mt-1.5 text-xs text-slate-700 dark:text-slate-200 line-clamp-2 leading-relaxed">
-                      {t.promptPreview}
-                    </p>
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
-                      <span>
-                        {formatTokens(t.totalTokens)} tok · {t.tokensPerSec} tok/s
-                      </span>
-                      <span className="inline-flex items-center gap-1 shrink-0 tabular-nums">
-                        <Clock className="h-3 w-3" />
-                        {(t.durationMs / 1000).toFixed(1)}s
-                      </span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </Card>
-
-        <div className="lg:col-span-8 flex flex-col gap-4 lg:h-[660px]">
-          {linkedConv && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-500/35 bg-indigo-500/8 px-4 py-2.5 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <Link2 className="h-4 w-4 text-indigo-500 shrink-0" />
-                <span className="font-semibold text-indigo-700 dark:text-indigo-300 truncate">
-                  已链接对话：{linkedConv.title}
-                </span>
-                <Badge tone={linkedConv.occupancyPercent >= 70 ? 'warn' : 'info'}>
-                  占用 {linkedConv.occupancyPercent}% ·{' '}
-                  {formatTokens(linkedConv.estimatedTotalTokens)} tok
-                </Badge>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  loading={compressingId === linkedConv.id}
-                  onClick={() => void handleCompressConversation(linkedConv)}
-                  icon={<Minimize2 className="h-3 w-3 text-amber-500" />}
-                >
-                  压缩此对话
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setLinkedConv(null)}
-                  icon={<Link2Off className="h-3 w-3" />}
-                >
-                  断开
-                </Button>
-              </div>
-            </div>
-          )}
-
-          <Card className="p-4 flex-1 min-h-[280px] flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <TerminalSquare className="h-4 w-4 text-indigo-500 shrink-0" />
-                  <h3 className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                    {selectedDetail ? `执行输出 · ${selectedDetail.id}` : '模型实时输出面板'}
-                  </h3>
-                  {selectedDetail && (
-                    <>
-                      <Badge tone={STATUS_META[selectedDetail.status]?.tone || 'neutral'}>
-                        {STATUS_META[selectedDetail.status]?.label || selectedDetail.status}
-                      </Badge>
-                      <Badge tone="neutral">{formatTokens(selectedDetail.totalTokens)} tok</Badge>
-                      <Badge tone="info">{selectedDetail.tokensPerSec} tok/s</Badge>
-                      {selectedDetail.ttftMs !== null && (
-                        <Badge tone="neutral">
-                          首字 {(selectedDetail.ttftMs / 1000).toFixed(2)}s
-                        </Badge>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {selectedDetail && selectedDetail.status !== 'running' && (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => void handleDispatch(undefined, selectedDetail.prompt)}
-                    icon={<RotateCcw className="h-3 w-3" />}
-                  >
-                    重试
-                  </Button>
-                )}
-                {selectedDetail && (selectedDetail.stdout || selectedDetail.stderr) && (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => void handleCopyOutput()}
-                    icon={
-                      copiedOutput ? (
-                        <Check className="h-3 w-3 text-emerald-500" />
-                      ) : (
-                        <Copy className="h-3 w-3" />
-                      )
-                    }
-                  >
-                    {copiedOutput ? '已复制' : '复制'}
-                  </Button>
-                )}
-                {selectedDetail?.status === 'running' && (
-                  <Button
-                    variant="danger"
-                    size="xs"
-                    onClick={() => void handleCancel(selectedDetail.id)}
-                    icon={<Square className="h-3 w-3" />}
-                  >
-                    中止
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {selectedDetail && (
-              <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/6 px-3 py-2 text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words max-h-20 overflow-y-auto">
-                <span className="font-semibold text-indigo-600 dark:text-indigo-400 mr-1.5">
-                  指令:
-                </span>
-                {selectedDetail.prompt}
-              </div>
-            )}
-
-            {selectedDetail?.error && (
-              <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 font-mono">
-                {selectedDetail.error}
-              </div>
-            )}
-
-            <pre className="flex-1 min-h-0 overflow-auto rounded-xl bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-words">
-              {selectedDetail
-                ? selectedDetail.stdout ||
-                  selectedDetail.stderr ||
-                  (selectedDetail.status === 'running'
-                    ? 'Antigravity 模型正在分析代码并执行任务，输出与 Token 速度将实时刷新...'
-                    : '(任务已完成，无标准输出)')
-                : '在左侧「多对话链接」中选择任意历史对话即可续聊或一键压缩上下文，或在下方直接发送新的编码任务。'}
-            </pre>
-          </Card>
-
-          <Card className="p-4 space-y-2.5 shrink-0">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {PROMPT_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.label}
-                    type="button"
-                    onClick={() => setPrompt(tpl.prompt)}
-                    className="rounded-lg border border-slate-200/90 dark:border-slate-700/90 bg-slate-50/80 dark:bg-slate-800/70 px-2.5 py-1 text-[11px] text-slate-600 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 transition cursor-pointer"
-                  >
-                    {tpl.label}
+                    <span className="flex items-center gap-2">
+                      <span
+                        className="h-3 w-3 rounded-full border"
+                        style={{
+                          background: t.swatch,
+                          borderColor: 'var(--prism-border-strong)',
+                        }}
+                      />
+                      {t.label}
+                    </span>
+                    {prismTheme === t.key && <Check className="h-3.5 w-3.5" />}
                   </button>
                 ))}
               </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadAll(true)}
+            disabled={refreshingOfficial || loadingStatus}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition hover:opacity-90 disabled:opacity-50"
+            style={{
+              borderColor: 'var(--prism-border-strong)',
+              background: 'var(--prism-surface-2)',
+              color: 'var(--prism-text)',
+            }}
+            title="调用官方 agy models 与 /usage 强制刷新模型列表与额度"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshingOfficial || loadingStatus ? 'animate-spin' : ''}`}
+            />
+            <span className="hidden sm:inline">同步官方数据</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleUpdateCli()}
+            disabled={updatingCli || !status?.installed}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition hover:opacity-90 disabled:opacity-50"
+            style={{
+              borderColor: 'var(--prism-border-strong)',
+              background: 'var(--prism-surface-2)',
+              color: 'var(--prism-text)',
+            }}
+            title="运行 agy update 检查并更新 Antigravity CLI"
+          >
+            {updatingCli ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden md:inline">更新 CLI</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Disabled or Not Installed Banner */}
+      {(disabled || (status && !status.installed)) && (
+        <div className="relative z-10 flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-400">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>
+              {disabled
+                ? 'Antigravity 协同模块尚未启用，请前往「软件配置」开启。'
+                : status?.installHint || '未检测到 agy 命令，请安装后重试。'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onJumpView('config')}
+            className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 px-2.5 py-1 text-[11px] font-medium hover:bg-amber-500/15"
+          >
+            前往配置 <ArrowUpRight className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+
+      {/* =====================================================================
+          2. OFFICIAL QUOTA & TELEMETRY STRIP (Live /usage + /credits + Speed)
+         ===================================================================== */}
+      <section
+        className="relative z-10 grid grid-cols-1 gap-2.5 border-b px-4 py-2.5 md:grid-cols-2 xl:grid-cols-4"
+        style={{
+          borderColor: 'var(--prism-border)',
+          background: 'color-mix(in srgb, var(--prism-sidebar) 65%, transparent)',
+        }}
+      >
+        {officialBuckets.length > 0 ? (
+          officialBuckets.slice(0, 2).map((bucket) => {
+            const { countdown, exact } = formatResetCountdown(bucket.resetTime, nowMs);
+            const tone = getBucketTone(bucket.remainingPercent);
+            const is5h = bucket.window === '5h' || bucket.id.includes('5h');
+            return (
+              <div
+                key={bucket.id}
+                className="flex flex-col justify-between rounded-xl border px-3 py-2"
+                style={{
+                  borderColor: 'var(--prism-border)',
+                  background: 'var(--prism-surface)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div
+                    className="flex items-center gap-1.5 text-[11px] font-medium"
+                    style={{ color: 'var(--prism-text-muted)' }}
+                  >
+                    <Clock className="h-3.5 w-3.5" style={{ color: tone }} />
+                    <span>
+                      {is5h
+                        ? '5 小时窗口余量'
+                        : bucket.window === 'weekly'
+                          ? '每周窗口余量'
+                          : bucket.name}
+                    </span>
+                  </div>
+                  <span
+                    className="rounded-md px-1.5 py-0.5 font-mono text-xs font-bold"
+                    style={{ background: `${tone}1f`, color: tone }}
+                  >
+                    {bucket.remainingPercent.toFixed(1)}%
+                  </span>
+                </div>
+                <div
+                  className="my-1.5 h-1.5 w-full overflow-hidden rounded-full"
+                  style={{ background: 'var(--prism-surface-2)' }}
+                >
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${Math.max(2, bucket.remainingPercent)}%`,
+                      background: `linear-gradient(90deg, ${tone}, color-mix(in srgb, ${tone} 70%, white))`,
+                    }}
+                  />
+                </div>
+                <div
+                  className="flex items-center justify-between gap-2 text-[10.5px]"
+                  style={{ color: 'var(--prism-text-dim)' }}
+                >
+                  <span className="truncate">{bucket.groupName}</span>
+                  <span className="shrink-0 font-mono" title={`重置时间：${bucket.resetTime}`}>
+                    {countdown}后重置 · {exact}
+                  </span>
+                </div>
+              </div>
+            );
+          })
+        ) : (
+          <div
+            className="col-span-1 flex items-center justify-between rounded-xl border px-3.5 py-2.5 md:col-span-2"
+            style={{
+              borderColor: 'var(--prism-border)',
+              background: 'var(--prism-surface)',
+            }}
+          >
+            <div className="text-xs" style={{ color: 'var(--prism-text-muted)' }}>
+              {loadingStatus
+                ? '正在通过官方 /usage 接口拉取实时余量与重置时间…'
+                : status?.officialQuota?.error ||
+                  '暂未获取到官方额度数据，点击右上角「同步官方数据」重试'}
+            </div>
+            <RefreshCw
+              className={`h-3.5 w-3.5 shrink-0 ${loadingStatus ? 'animate-spin' : ''}`}
+              style={{ color: 'var(--prism-text-dim)' }}
+            />
+          </div>
+        )}
+
+        {/* Official AI Credits + Today Token Telemetry */}
+        <div
+          className="flex flex-col justify-between rounded-xl border px-3 py-2"
+          style={{
+            borderColor: 'var(--prism-border)',
+            background: 'var(--prism-surface)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="flex items-center gap-1.5 text-[11px] font-medium"
+              style={{ color: 'var(--prism-text-muted)' }}
+            >
+              <Coins className="h-3.5 w-3.5 text-amber-400" />
+              官方 AI Credits &amp; 今日消耗
+            </span>
+            {status?.officialQuota?.credits?.upgradeUri && (
+              <a
+                href={status.officialQuota.credits.upgradeUri}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 text-[10px] hover:underline"
+                style={{ color: 'var(--prism-accent)' }}
+              >
+                套餐 <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            )}
+          </div>
+          <div className="my-1 flex items-baseline justify-between gap-2">
+            <span className="font-mono text-base font-bold">
+              {status?.officialQuota?.credits
+                ? `${status.officialQuota.credits.remainingCredits} Credits`
+                : '—'}
+            </span>
+            <span className="font-mono text-[11px]" style={{ color: 'var(--prism-text-muted)' }}>
+              今日 {formatNumber(status?.quota?.today?.totalTokens || 0)} tok
+            </span>
+          </div>
+          <div
+            className="flex items-center justify-between text-[10.5px]"
+            style={{ color: 'var(--prism-text-dim)' }}
+          >
+            <span>输入 {formatNumber(status?.quota?.today?.inputTokens || 0)}</span>
+            <span>输出 {formatNumber(status?.quota?.today?.outputTokens || 0)}</span>
+            <span>思考 {formatNumber(status?.quota?.today?.thinkingTokens || 0)}</span>
+          </div>
+        </div>
+
+        {/* Real-time Token Speed & TTFT */}
+        <div
+          className="flex flex-col justify-between rounded-xl border px-3 py-2"
+          style={{
+            borderColor: 'var(--prism-border)',
+            background: 'var(--prism-surface)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="flex items-center gap-1.5 text-[11px] font-medium"
+              style={{ color: 'var(--prism-text-muted)' }}
+            >
+              <Gauge className="h-3.5 w-3.5" style={{ color: 'var(--prism-accent)' }} />
+              实时输出速度
+            </span>
+            <span className="font-mono text-[10.5px]" style={{ color: 'var(--prism-text-dim)' }}>
+              TTFT{' '}
+              {status?.quota?.speed?.avgTtftMs
+                ? `${(status.quota.speed.avgTtftMs / 1000).toFixed(2)}s`
+                : '—'}
+            </span>
+          </div>
+          <div className="my-1 flex items-baseline justify-between gap-2">
+            <span className="font-mono text-base font-bold">
+              {streaming && turns.length > 0 && turns[turns.length - 1].tokensPerSec > 0
+                ? turns[turns.length - 1].tokensPerSec
+                : status?.quota?.speed?.currentTokPerSec || 0}{' '}
+              <span className="text-[11px] font-normal" style={{ color: 'var(--prism-text-dim)' }}>
+                tok/s
+              </span>
+            </span>
+            <span className="font-mono text-[10.5px]" style={{ color: 'var(--prism-text-dim)' }}>
+              均值 {status?.quota?.speed?.avgTokPerSec || 0} · 峰值{' '}
+              {status?.quota?.speed?.peakTokPerSec || 0}
+            </span>
+          </div>
+          <div className="flex h-3 items-end gap-1">
+            {(status?.quota?.speed?.recentSeries || []).slice(-12).map((pt, i) => {
+              const peak = Math.max(10, status?.quota?.speed?.peakTokPerSec || 10);
+              const h = Math.max(18, Math.round((pt.tokPerSec / peak) * 100));
+              return (
+                <div
+                  key={`${pt.taskId}-${i}`}
+                  className="flex-1 rounded-sm transition-all"
+                  style={{
+                    height: `${h}%`,
+                    background: 'var(--prism-accent)',
+                    opacity: 0.45 + (i / 14) * 0.55,
+                  }}
+                  title={`${pt.tokPerSec} tok/s · ${formatNumber(pt.totalTokens)} tokens`}
+                />
+              );
+            })}
+            {!(status?.quota?.speed?.recentSeries || []).length && (
+              <div
+                className="h-1 w-full rounded-full"
+                style={{ background: 'var(--prism-surface-2)' }}
+              />
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* =====================================================================
+          3. MAIN SPLIT WORKSPACE (Obsidian Sidebar Rail + Live Chat Canvas)
+         ===================================================================== */}
+      <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
+        {/* Left Sidebar Rail */}
+        <aside
+          className="hidden w-72 shrink-0 flex-col border-r lg:flex xl:w-80"
+          style={{
+            background: 'var(--prism-sidebar)',
+            borderColor: 'var(--prism-border)',
+          }}
+        >
+          {/* Sidebar Tabs + New Chat */}
+          <div
+            className="flex items-center justify-between gap-2 border-b p-2.5"
+            style={{ borderColor: 'var(--prism-border)' }}
+          >
+            <div
+              className="grid flex-1 grid-cols-2 rounded-lg p-0.5 text-[11px] font-medium"
+              style={{ background: 'var(--prism-surface-2)' }}
+            >
               <button
                 type="button"
-                onClick={() => setShowAdvanced((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-indigo-500 cursor-pointer"
+                onClick={() => setLeftTab('conversations')}
+                className="flex items-center justify-center gap-1 rounded-md py-1 transition"
+                style={{
+                  background: leftTab === 'conversations' ? 'var(--prism-surface)' : 'transparent',
+                  color:
+                    leftTab === 'conversations' ? 'var(--prism-text)' : 'var(--prism-text-muted)',
+                }}
               >
-                <FolderPlus className="h-3.5 w-3.5" />
-                <span>{showAdvanced ? '收起高级参数' : '高级参数'}</span>
+                <MessageSquare className="h-3 w-3" />
+                会话 ({conversations.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeftTab('history')}
+                className="flex items-center justify-center gap-1 rounded-md py-1 transition"
+                style={{
+                  background: leftTab === 'history' ? 'var(--prism-surface)' : 'transparent',
+                  color: leftTab === 'history' ? 'var(--prism-text)' : 'var(--prism-text-muted)',
+                }}
+              >
+                <History className="h-3 w-3" />
+                记录 ({tasks.length})
               </button>
             </div>
+            <button
+              type="button"
+              onClick={handleStartNewConversation}
+              title="开启新对话"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition hover:opacity-85"
+              style={{
+                borderColor: 'var(--prism-border-strong)',
+                background: 'var(--prism-accent-soft)',
+                color: 'var(--prism-accent)',
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-            <form onSubmit={(e) => void handleDispatch(e)} className="space-y-2.5 text-xs">
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={workspace}
-                  onChange={(e) => setWorkspace(e.target.value)}
-                  placeholder="目标项目工作目录（如 ~/projects/my-app）"
-                  className={`${inputCls} min-w-0 flex-1 font-mono`}
-                />
-                {!linkedConv && (
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={continueLatest}
-                      onChange={(e) => setContinueLatest(e.target.checked)}
-                    />
-                    <span>延续最近会话</span>
-                  </label>
+          {leftTab === 'conversations' ? (
+            <>
+              <div className="p-2.5 pb-1.5">
+                <div
+                  className="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
+                  style={{
+                    borderColor: 'var(--prism-border)',
+                    background: 'var(--prism-surface)',
+                  }}
+                >
+                  <Search
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{ color: 'var(--prism-text-dim)' }}
+                  />
+                  <input
+                    value={convSearch}
+                    onChange={(e) => setConvSearch(e.target.value)}
+                    placeholder="搜索本地 Antigravity 会话…"
+                    className="w-full bg-transparent text-xs outline-none"
+                    style={{ color: 'var(--prism-text)' }}
+                  />
+                </div>
+              </div>
+              <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5 pt-1">
+                {filteredConversations.map((c) => {
+                  const isLinked = linkedConv?.id === c.id;
+                  const occTone =
+                    c.occupancyPercent >= 80
+                      ? '#f43f5e'
+                      : c.occupancyPercent >= 50
+                        ? '#f59e0b'
+                        : 'var(--prism-accent)';
+                  return (
+                    <div
+                      key={c.id}
+                      onClick={() => {
+                        setLinkedConv(c);
+                        if (c.workspace) setWorkspace(c.workspace);
+                        notify(`已链接会话：${c.title}`, 'info');
+                      }}
+                      className="group cursor-pointer rounded-xl border p-2.5 transition"
+                      style={{
+                        borderColor: isLinked ? 'var(--prism-accent)' : 'var(--prism-border)',
+                        background: isLinked ? 'var(--prism-accent-soft)' : 'var(--prism-surface)',
+                      }}
+                    >
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="line-clamp-1 text-xs font-medium">{c.title}</div>
+                        {isLinked && (
+                          <span
+                            className="shrink-0 rounded px-1 py-0.5 text-[9.5px] font-semibold"
+                            style={{
+                              background: 'var(--prism-accent)',
+                              color: '#fff',
+                            }}
+                          >
+                            已链接
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="mt-1 flex items-center justify-between text-[10.5px]"
+                        style={{ color: 'var(--prism-text-dim)' }}
+                      >
+                        <span className="truncate">
+                          {c.stepCount} 步 · ~{formatNumber(c.estimatedTotalTokens)} tok
+                        </span>
+                        <span className="shrink-0">{formatRelTime(c.lastModifiedTime)}</span>
+                      </div>
+                      <div
+                        className="mt-1.5 h-1 w-full overflow-hidden rounded-full"
+                        style={{ background: 'var(--prism-surface-2)' }}
+                      >
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.max(3, c.occupancyPercent)}%`,
+                            background: occTone,
+                          }}
+                        />
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-1.5">
+                        <span
+                          className="truncate font-mono text-[10px]"
+                          style={{ color: 'var(--prism-text-dim)' }}
+                          title={c.workspace}
+                        >
+                          {c.workspace ? c.workspace.split('/').pop() : '默认工作区'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleCompressConversation(c.id, false);
+                          }}
+                          disabled={compressingId === c.id}
+                          className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] transition hover:opacity-85"
+                          style={{
+                            borderColor: 'var(--prism-border-strong)',
+                            background: 'var(--prism-surface-2)',
+                            color: 'var(--prism-text-muted)',
+                          }}
+                          title="压缩此长会话生成交接摘要"
+                        >
+                          {compressingId === c.id ? (
+                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                          ) : (
+                            <Minimize2 className="h-2.5 w-2.5" />
+                          )}
+                          压缩
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {!filteredConversations.length && (
+                  <div
+                    className="py-10 text-center text-xs"
+                    style={{ color: 'var(--prism-text-dim)' }}
+                  >
+                    暂无匹配的本地 Antigravity 会话
+                  </div>
                 )}
               </div>
-
-              {showAdvanced && (
-                <div className="grid gap-2.5 sm:grid-cols-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-3">
-                  <label className="sm:col-span-2 space-y-1">
-                    <span className="text-[11px] text-slate-500">
-                      附加目录 (--add-dir，逗号分隔)
+            </>
+          ) : (
+            <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
+              {tasks.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => void handleOpenHistoryTask(t.id)}
+                  className="w-full rounded-xl border p-2.5 text-left transition hover:opacity-90"
+                  style={{
+                    borderColor: 'var(--prism-border)',
+                    background: 'var(--prism-surface)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-[10.5px] font-medium">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{
+                          background:
+                            t.status === 'completed'
+                              ? '#10b981'
+                              : t.status === 'running'
+                                ? '#6366f1'
+                                : '#f43f5e',
+                        }}
+                      />
+                      <span className="font-mono" style={{ color: 'var(--prism-text-muted)' }}>
+                        {t.model}
+                      </span>
                     </span>
-                    <input
-                      type="text"
-                      value={addDirsText}
-                      onChange={(e) => setAddDirsText(e.target.value)}
-                      placeholder="可选，多个目录用英文逗号分隔"
-                      className={`${inputCls} font-mono`}
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-slate-500">超时 (秒)</span>
-                    <input
-                      type="number"
-                      min={15}
-                      max={1800}
-                      value={timeoutSec}
-                      onChange={(e) => setTimeoutSec(e.target.value)}
-                      className={`${inputCls} font-mono`}
-                    />
-                  </label>
+                    <span
+                      className="font-mono text-[10px]"
+                      style={{ color: 'var(--prism-text-dim)' }}
+                    >
+                      {formatDuration(t.durationMs)}
+                    </span>
+                  </div>
+                  <div className="mt-1 line-clamp-2 text-xs">{t.prompt}</div>
+                  <div
+                    className="mt-1.5 flex items-center justify-between font-mono text-[10px]"
+                    style={{ color: 'var(--prism-text-dim)' }}
+                  >
+                    <span>{formatNumber(t.totalTokens)} tok</span>
+                    <span>{t.tokensPerSec} tok/s</span>
+                  </div>
+                </button>
+              ))}
+              {!tasks.length && (
+                <div
+                  className="py-10 text-center text-xs"
+                  style={{ color: 'var(--prism-text-dim)' }}
+                >
+                  暂无任务执行记录
                 </div>
               )}
+            </div>
+          )}
+        </aside>
 
-              <div className="flex gap-2 items-end">
-                <textarea
-                  rows={2}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleDispatch();
-                    }
-                  }}
-                  placeholder={
-                    linkedConv
-                      ? `在「${linkedConv.title.slice(0, 20)}」上下文中继续发送指令（Cmd/Ctrl + Enter 发送）...`
-                      : '输入要交给 Antigravity 模型执行的代码修改或调试指令（Cmd/Ctrl + Enter 发送）...'
-                  }
-                  className={`${inputCls} min-w-0 flex-1 resize-none`}
-                />
-                <Button
-                  variant="primary"
-                  type="submit"
-                  loading={dispatching}
-                  disabled={!status?.installed}
-                  icon={dispatching ? undefined : <Send className="h-3.5 w-3.5" />}
-                >
-                  派发执行
-                </Button>
-              </div>
+        {/* Right Live Conversation Canvas */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Conversation Sub-Header + 512K Context Vial */}
+          <div
+            className="relative flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
+            style={{
+              borderColor: 'var(--prism-border)',
+              background: 'color-mix(in srgb, var(--prism-surface) 72%, transparent)',
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              {linkedConv ? (
+                <>
+                  <Link2
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{ color: 'var(--prism-accent)' }}
+                  />
+                  <span className="truncate text-xs font-semibold">{linkedConv.title}</span>
+                  <span
+                    className="hidden rounded-md px-1.5 py-0.5 font-mono text-[10px] sm:inline"
+                    style={{
+                      background: 'var(--prism-surface-2)',
+                      color: 'var(--prism-text-dim)',
+                    }}
+                  >
+                    {linkedConv.id.slice(0, 8)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLinkedConv(null)}
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] transition hover:opacity-80"
+                    style={{ color: 'var(--prism-text-dim)' }}
+                    title="断开当前会话链接"
+                  >
+                    <Unlink className="h-3 w-3" />
+                    断开
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Sparkles
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{ color: 'var(--prism-accent)' }}
+                  />
+                  <span
+                    className="text-xs font-medium"
+                    style={{ color: 'var(--prism-text-muted)' }}
+                  >
+                    新对话（首条消息发送后自动创建并链接会话）
+                  </span>
+                </>
+              )}
+            </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400">
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoApprove}
-                    onChange={(e) => setAutoApprove(e.target.checked)}
-                  />
-                  <span>自动批准权限</span>
-                </label>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={sandbox}
-                    onChange={(e) => setSandbox(e.target.checked)}
-                  />
-                  <span>终端沙箱</span>
-                </label>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={runAsync}
-                    onChange={(e) => setRunAsync(e.target.checked)}
-                  />
-                  <span>后台异步执行</span>
-                </label>
-                <span className="ml-auto hidden sm:inline-flex items-center gap-1 text-slate-400">
-                  <Play className="h-3 w-3" />
-                  <span>Cmd/Ctrl + Enter</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowWorkspaceBar((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] transition hover:opacity-90"
+                style={{
+                  borderColor: 'var(--prism-border)',
+                  background: 'var(--prism-surface-2)',
+                  color: 'var(--prism-text-muted)',
+                }}
+                title={workspace || '点击设置工作区目录'}
+              >
+                <FolderOpen className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
+                <span className="max-w-[160px] truncate font-mono">
+                  {workspace ? workspace.split('/').pop() || workspace : '工作区'}
                 </span>
+              </button>
+
+              {/* 512K Context Vial */}
+              <div className="relative">
+                <ContextVial
+                  percent={activeContextInfo.pct}
+                  usedTokens={activeContextInfo.used}
+                  contextWindow={activeContextInfo.cw}
+                  onClick={() => setVialPopoverOpen((o) => !o)}
+                />
+                {vialPopoverOpen && (
+                  <div
+                    className="absolute right-0 top-12 z-40 w-72 rounded-2xl border p-3.5 shadow-2xl"
+                    style={{
+                      background: 'var(--prism-surface)',
+                      borderColor: 'var(--prism-border-strong)',
+                    }}
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-xs font-semibold">上下文占用 &amp; 额度水位</span>
+                      <button
+                        type="button"
+                        onClick={() => setVialPopoverOpen(false)}
+                        style={{ color: 'var(--prism-text-dim)' }}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div
+                      className="space-y-1.5 rounded-xl border p-2.5 text-[11px]"
+                      style={{
+                        borderColor: 'var(--prism-border)',
+                        background: 'var(--prism-canvas)',
+                      }}
+                    >
+                      <div className="flex justify-between">
+                        <span style={{ color: 'var(--prism-text-dim)' }}>当前模型窗口</span>
+                        <span className="font-mono font-medium">
+                          {formatNumber(activeContextInfo.cw)} Tokens
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span style={{ color: 'var(--prism-text-dim)' }}>当前会话占用</span>
+                        <span className="font-mono font-medium">
+                          {formatNumber(activeContextInfo.used)} ({activeContextInfo.pct}%)
+                        </span>
+                      </div>
+                      {officialBuckets.map((b) => (
+                        <div key={b.id} className="flex justify-between">
+                          <span style={{ color: 'var(--prism-text-dim)' }}>
+                            {b.window === '5h' ? '5 小时官方余量' : '每周官方余量'}
+                          </span>
+                          <span
+                            className="font-mono font-semibold"
+                            style={{ color: getBucketTone(b.remainingPercent) }}
+                          >
+                            {b.remainingPercent.toFixed(1)}%
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    {linkedConv && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCompressConversation(linkedConv.id, false)}
+                        disabled={compressingId === linkedConv.id}
+                        className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-medium text-white transition hover:opacity-90"
+                        style={{ background: 'var(--prism-accent)' }}
+                      >
+                        <Minimize2 className="h-3.5 w-3.5" />
+                        一键压缩当前会话上下文
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-            </form>
-          </Card>
+            </div>
+          </div>
+
+          {showWorkspaceBar && (
+            <div
+              className="flex items-center gap-2 border-b px-4 py-2 text-xs"
+              style={{
+                borderColor: 'var(--prism-border)',
+                background: 'var(--prism-surface)',
+              }}
+            >
+              <span className="shrink-0 font-medium" style={{ color: 'var(--prism-text-muted)' }}>
+                目标工作区路径:
+              </span>
+              <input
+                value={workspace}
+                onChange={(e) => setWorkspace(e.target.value)}
+                placeholder="/path/to/your/project"
+                className="flex-1 rounded-lg border px-2.5 py-1 font-mono text-xs outline-none"
+                style={{
+                  borderColor: 'var(--prism-border-strong)',
+                  background: 'var(--prism-canvas)',
+                  color: 'var(--prism-text)',
+                }}
+              />
+            </div>
+          )}
+
+          {/* Scrollable Chat Stream */}
+          <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+            {turns.length === 0 ? (
+              <div className="mx-auto flex h-full max-w-3xl flex-col items-center justify-center py-6">
+                <div
+                  className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border"
+                  style={{
+                    borderColor: 'var(--prism-border-strong)',
+                    background: 'var(--prism-accent-soft)',
+                    color: 'var(--prism-accent)',
+                  }}
+                >
+                  <Sparkles className="h-6 w-6" />
+                </div>
+                <h2 className="text-base font-semibold tracking-tight">
+                  向本机 Antigravity 下发实时流式任务
+                </h2>
+                <p
+                  className="mt-1 max-w-lg text-center text-xs leading-relaxed"
+                  style={{ color: 'var(--prism-text-muted)' }}
+                >
+                  支持官方实时模型切换、5h/周额度与重置倒计时监控、流式 Markdown 富文本与 Mermaid
+                  流程图渲染。点击下方场景快速体验：
+                </p>
+
+                <div className="mt-5 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {STARTER_PROMPTS.map((item) => (
+                    <button
+                      key={item.title}
+                      type="button"
+                      onClick={() => void handleSend(item.prompt)}
+                      disabled={streaming || disabled || !status?.installed}
+                      className="group rounded-2xl border p-3.5 text-left transition hover:-translate-y-0.5 disabled:opacity-50"
+                      style={{
+                        borderColor: 'var(--prism-border)',
+                        background: 'var(--prism-surface)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold">{item.title}</span>
+                        <Play
+                          className="h-3.5 w-3.5 opacity-50 transition group-hover:opacity-100"
+                          style={{ color: 'var(--prism-accent)' }}
+                        />
+                      </div>
+                      <p
+                        className="mt-1 text-[11px] leading-relaxed"
+                        style={{ color: 'var(--prism-text-dim)' }}
+                      >
+                        {item.desc}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="mx-auto max-w-4xl space-y-6">
+                {turns.map((turn) => {
+                  const isRunning = turn.status === 'running';
+                  const thinkingOpen = Boolean(expandedThinking[turn.id]);
+                  return (
+                    <div key={turn.id} className="space-y-3">
+                      {/* User Prompt Bubble (Smoked Obsidian Faceted) */}
+                      <div className="flex justify-end">
+                        <div
+                          className="max-w-[85%] rounded-2xl rounded-tr-sm border px-4 py-2.5 text-[13.5px] leading-relaxed"
+                          style={{
+                            background: 'var(--prism-bubble-user)',
+                            borderColor: 'var(--prism-border-strong)',
+                          }}
+                        >
+                          <div
+                            className="mb-1 flex items-center gap-1.5 text-[10.5px]"
+                            style={{ color: 'var(--prism-text-muted)' }}
+                          >
+                            <User className="h-3 w-3" />
+                            <span>你</span>
+                          </div>
+                          <div className="whitespace-pre-wrap">{turn.prompt}</div>
+                        </div>
+                      </div>
+
+                      {/* Assistant Obsidian Prism Response Card */}
+                      <div
+                        className="rounded-2xl border p-4 sm:p-5"
+                        style={{
+                          background: 'var(--prism-surface)',
+                          borderColor: isRunning
+                            ? 'var(--prism-accent)'
+                            : 'var(--prism-border-strong)',
+                        }}
+                      >
+                        {/* Turn Header */}
+                        <div
+                          className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-2.5 text-[11px]"
+                          style={{ borderColor: 'var(--prism-border)' }}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="flex h-6 w-6 items-center justify-center rounded-lg"
+                              style={{
+                                background: 'var(--prism-accent-soft)',
+                                color: 'var(--prism-accent)',
+                              }}
+                            >
+                              {isRunning ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Bot className="h-3.5 w-3.5" />
+                              )}
+                            </span>
+                            <span className="font-mono font-semibold">{turn.model}</span>
+                            {isRunning ? (
+                              <span
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                                style={{
+                                  background: 'var(--prism-accent-soft)',
+                                  color: 'var(--prism-accent)',
+                                }}
+                              >
+                                <Activity className="h-2.5 w-2.5 animate-pulse" />
+                                实时流式输出中…
+                              </span>
+                            ) : turn.status === 'completed' ? (
+                              <span className="inline-flex items-center gap-1 text-[10.5px] text-emerald-500">
+                                <CheckCircle2 className="h-3 w-3" /> 完成
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[10.5px] text-rose-500">
+                                <AlertCircle className="h-3 w-3" /> {turn.status}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {turn.tokensPerSec > 0 && (
+                              <span
+                                className="rounded-md px-1.5 py-0.5 font-mono text-[10.5px]"
+                                style={{
+                                  background: 'var(--prism-surface-2)',
+                                  color: 'var(--prism-text-muted)',
+                                }}
+                              >
+                                {turn.tokensPerSec} tok/s
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyMarkdown(turn)}
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition hover:opacity-80"
+                              style={{ color: 'var(--prism-text-muted)' }}
+                              title="复制原始 Markdown"
+                            >
+                              {copiedTurnId === turn.id ? (
+                                <Check className="h-3 w-3 text-emerald-500" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              {copiedTurnId === turn.id ? '已复制' : 'MD'}
+                            </button>
+                            {!isRunning && (
+                              <button
+                                type="button"
+                                onClick={() => void handleSend(turn.prompt)}
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition hover:opacity-80"
+                                style={{ color: 'var(--prism-text-muted)' }}
+                                title="重新生成"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                重试
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Live Step Pills */}
+                        {turn.steps.length > 0 && (
+                          <div className="mb-3 flex flex-wrap gap-1.5">
+                            {turn.steps.map((s) => (
+                              <span
+                                key={s.stepIndex}
+                                className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px]"
+                                style={{
+                                  borderColor: 'var(--prism-border)',
+                                  background: 'var(--prism-surface-2)',
+                                  color: 'var(--prism-text-muted)',
+                                }}
+                              >
+                                <Wrench
+                                  className="h-2.5 w-2.5"
+                                  style={{ color: 'var(--prism-accent)' }}
+                                />
+                                {s.toolName || s.stepType}
+                                <span
+                                  style={{
+                                    color: s.state === 'DONE' ? '#10b981' : 'var(--prism-accent)',
+                                  }}
+                                >
+                                  · {s.state}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Collapsible Thinking Block */}
+                        {turn.thinking && (
+                          <div
+                            className="mb-3 overflow-hidden rounded-xl border"
+                            style={{
+                              borderColor: 'var(--prism-border)',
+                              background: 'var(--prism-canvas)',
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedThinking((prev) => ({
+                                  ...prev,
+                                  [turn.id]: !prev[turn.id],
+                                }))
+                              }
+                              className="flex w-full items-center justify-between px-3 py-1.5 text-[11px] font-medium"
+                              style={{ color: 'var(--prism-text-muted)' }}
+                            >
+                              <span className="flex items-center gap-1.5">
+                                {thinkingOpen ? (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5" />
+                                )}
+                                思考过程 (Chain of Thought)
+                              </span>
+                              {turn.usage.thinkingTokens > 0 && (
+                                <span className="font-mono text-[10px]">
+                                  {formatNumber(turn.usage.thinkingTokens)} tok
+                                </span>
+                              )}
+                            </button>
+                            {thinkingOpen && (
+                              <div
+                                className="border-t px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap"
+                                style={{
+                                  borderColor: 'var(--prism-border)',
+                                  color: 'var(--prism-text-muted)',
+                                }}
+                              >
+                                {turn.thinking}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Main Markdown + Mermaid Content */}
+                        {turn.response ? (
+                          <MarkdownRenderer
+                            content={turn.response}
+                            isDark={isPrismDark}
+                            isStreaming={isRunning}
+                          />
+                        ) : isRunning ? (
+                          <div
+                            className="flex items-center gap-2 py-2 text-xs"
+                            style={{ color: 'var(--prism-text-muted)' }}
+                          >
+                            <Loader2
+                              className="h-3.5 w-3.5 animate-spin"
+                              style={{ color: 'var(--prism-accent)' }}
+                            />
+                            <span>正在连接 Antigravity 模型并等待首字响应…</span>
+                          </div>
+                        ) : null}
+
+                        {/* Error / Stderr Notice */}
+                        {turn.error && (
+                          <div className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
+                            {turn.error}
+                          </div>
+                        )}
+
+                        {/* Official Token & Speed Telemetry Footer */}
+                        {(!isRunning || turn.usage.totalTokens > 0) && (
+                          <div
+                            className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 font-mono text-[10.5px]"
+                            style={{
+                              borderColor: 'var(--prism-border)',
+                              color: 'var(--prism-text-dim)',
+                            }}
+                          >
+                            <div className="flex flex-wrap items-center gap-3">
+                              <span>
+                                输入{' '}
+                                <strong style={{ color: 'var(--prism-text-muted)' }}>
+                                  {formatNumber(turn.usage.inputTokens)}
+                                </strong>
+                              </span>
+                              <span>
+                                输出{' '}
+                                <strong style={{ color: 'var(--prism-text-muted)' }}>
+                                  {formatNumber(turn.usage.outputTokens)}
+                                </strong>
+                              </span>
+                              {turn.usage.thinkingTokens > 0 && (
+                                <span>
+                                  思考{' '}
+                                  <strong style={{ color: 'var(--prism-text-muted)' }}>
+                                    {formatNumber(turn.usage.thinkingTokens)}
+                                  </strong>
+                                </span>
+                              )}
+                              {turn.usage.cacheReadTokens > 0 && (
+                                <span>
+                                  缓存命中{' '}
+                                  <strong style={{ color: '#10b981' }}>
+                                    {formatNumber(turn.usage.cacheReadTokens)}
+                                  </strong>
+                                </span>
+                              )}
+                              {turn.usageSource === 'official' && (
+                                <span
+                                  className="rounded px-1.5 py-0.2 text-[9.5px]"
+                                  style={{
+                                    background: 'rgba(16,185,129,0.12)',
+                                    color: '#10b981',
+                                  }}
+                                >
+                                  官方统计
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-3">
+                              {turn.ttftMs !== null && (
+                                <span>TTFT {(turn.ttftMs / 1000).toFixed(2)}s</span>
+                              )}
+                              {turn.durationMs > 0 && (
+                                <span>耗时 {formatDuration(turn.durationMs)}</span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                <div ref={messagesEndRef} />
+              </div>
+            )}
+          </div>
+
+          {/* =================================================================
+              4. OBSIDIAN PRISM FLOATING COMPOSER
+             ================================================================= */}
+          <div
+            className="border-t p-3 sm:px-5 sm:py-3.5"
+            style={{
+              borderColor: 'var(--prism-border)',
+              background: 'color-mix(in srgb, var(--prism-surface) 88%, transparent)',
+            }}
+          >
+            <div
+              className="mx-auto max-w-4xl overflow-hidden rounded-2xl border transition focus-within:ring-1"
+              style={{
+                borderColor: 'var(--prism-border-strong)',
+                background: 'var(--prism-canvas)',
+              }}
+            >
+              <textarea
+                rows={3}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                placeholder="输入开发指令、重构需求或要求绘制 Mermaid 流程图…（⌘/Ctrl + Enter 发送）"
+                className="w-full resize-none bg-transparent px-4 pt-3 text-sm leading-relaxed outline-none"
+                style={{ color: 'var(--prism-text)' }}
+              />
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2"
+                style={{
+                  borderColor: 'var(--prism-border)',
+                  background: 'var(--prism-surface)',
+                }}
+              >
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {/* Mode Selector */}
+                  <div
+                    className="inline-flex items-center rounded-lg border p-0.5"
+                    style={{
+                      borderColor: 'var(--prism-border)',
+                      background: 'var(--prism-canvas)',
+                    }}
+                  >
+                    {(['auto', 'plan', 'accept-edits'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setExecMode(m)}
+                        className="rounded-md px-2 py-0.5 text-[10.5px] font-medium transition"
+                        style={{
+                          background: execMode === m ? 'var(--prism-accent-soft)' : 'transparent',
+                          color: execMode === m ? 'var(--prism-accent)' : 'var(--prism-text-dim)',
+                        }}
+                      >
+                        {m === 'auto' ? 'Auto' : m === 'plan' ? 'Plan' : 'Edit'}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Effort Selector */}
+                  <div
+                    className="inline-flex items-center rounded-lg border p-0.5"
+                    style={{
+                      borderColor: 'var(--prism-border)',
+                      background: 'var(--prism-canvas)',
+                    }}
+                    title="推理深度（--effort）"
+                  >
+                    {[
+                      { k: '', l: '默认' },
+                      { k: 'low', l: 'Low' },
+                      { k: 'medium', l: 'Med' },
+                      { k: 'high', l: 'High' },
+                      { k: 'xhigh', l: 'XHigh' },
+                    ].map((ef) => (
+                      <button
+                        key={ef.k || 'default'}
+                        type="button"
+                        onClick={() => setEffort(ef.k)}
+                        className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium transition"
+                        style={{
+                          background: effort === ef.k ? 'var(--prism-accent-soft)' : 'transparent',
+                          color: effort === ef.k ? 'var(--prism-accent)' : 'var(--prism-text-dim)',
+                        }}
+                      >
+                        {ef.l}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Auto-approve & Sandbox */}
+                  <button
+                    type="button"
+                    onClick={() => setAutoApprove((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] transition"
+                    style={{
+                      borderColor: autoApprove ? 'rgba(245,158,11,0.5)' : 'var(--prism-border)',
+                      background: autoApprove ? 'rgba(245,158,11,0.14)' : 'transparent',
+                      color: autoApprove ? '#f59e0b' : 'var(--prism-text-dim)',
+                    }}
+                    title="--dangerously-skip-permissions 自动放行工具权限"
+                  >
+                    <Zap className="h-3 w-3" />
+                    自动放行
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSandbox((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] transition"
+                    style={{
+                      borderColor: sandbox ? 'rgba(16,185,129,0.5)' : 'var(--prism-border)',
+                      background: sandbox ? 'rgba(16,185,129,0.14)' : 'transparent',
+                      color: sandbox ? '#10b981' : 'var(--prism-text-dim)',
+                    }}
+                    title="--sandbox 启用沙盒隔离"
+                  >
+                    <Shield className="h-3 w-3" />
+                    沙盒
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="prism-keycap hidden sm:inline-flex">⌘↵</span>
+                  {streaming ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleStopStream()}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 text-xs font-semibold text-white transition hover:bg-rose-500"
+                    >
+                      <Square className="h-3 w-3 fill-current" />
+                      停止生成
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleSend()}
+                      disabled={!prompt.trim() || disabled || !status?.installed}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
+                      style={{ background: 'var(--prism-accent)' }}
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      发送
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Modal 1: Quota Limit Settings */}
-      <ModalDialog
-        open={quotaModalOpen}
-        onClose={() => setQuotaModalOpen(false)}
-        title="配置余量看板配额上限"
-        subtitle="用于计算今日 / 本月 Token 余量与任务余量预警"
-        widthClass="w-[min(92vw,480px)]"
-        footer={
-          <>
-            <Button variant="secondary" size="sm" onClick={() => setQuotaModalOpen(false)}>
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              loading={savingQuota}
-              type="submit"
-              form="quota-form"
-            >
-              保存配额
-            </Button>
-          </>
-        }
-      >
-        <form
-          id="quota-form"
-          onSubmit={(e) => void handleSaveQuota(e)}
-          className="space-y-3 text-xs"
+      {/* =====================================================================
+          5. CONVERSATION COMPRESSION RESULT MODAL
+         ===================================================================== */}
+      {compressResult && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => setCompressResult(null)}
         >
-          <label className="block space-y-1">
-            <span>每日 Token 配额上限</span>
-            <input
-              type="number"
-              min={1000}
-              value={dailyTokenLimitInput}
-              onChange={(e) => setDailyTokenLimitInput(e.target.value)}
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-          <label className="block space-y-1">
-            <span>每月 Token 配额上限</span>
-            <input
-              type="number"
-              min={10000}
-              value={monthlyTokenLimitInput}
-              onChange={(e) => setMonthlyTokenLimitInput(e.target.value)}
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-          <label className="block space-y-1">
-            <span>每日任务次数上限</span>
-            <input
-              type="number"
-              min={1}
-              value={dailyTaskLimitInput}
-              onChange={(e) => setDailyTaskLimitInput(e.target.value)}
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-        </form>
-      </ModalDialog>
-
-      {/* Modal 2: Conversation Compression Result */}
-      <ModalDialog
-        open={Boolean(compressResult)}
-        onClose={() => setCompressResult(null)}
-        title="对话上下文压缩完成"
-        subtitle={compressResult?.title || ''}
-        widthClass="w-[min(94vw,760px)]"
-        footer={
-          compressResult && (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <Badge tone="ok">
-                已释放 {formatTokens(compressResult.savedTokens)} tok ({compressResult.savedPercent}
-                %)
-              </Badge>
+          <div
+            className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
+            style={{
+              background: 'var(--prism-surface)',
+              borderColor: 'var(--prism-border-strong)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="flex items-center justify-between border-b px-4 py-3"
+              style={{ borderColor: 'var(--prism-border)' }}
+            >
               <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(compressResult.summary);
-                    notify('已复制压缩摘要', 'ok');
-                  }}
-                  icon={<Copy className="h-3.5 w-3.5" />}
+                <Minimize2 className="h-4 w-4" style={{ color: 'var(--prism-accent)' }} />
+                <span className="text-sm font-semibold">会话上下文压缩完成</span>
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-500">
+                  释放 {compressResult.savedPercent}%
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompressResult(null)}
+                style={{ color: 'var(--prism-text-dim)' }}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+              <div className="grid grid-cols-3 gap-2 text-center font-mono text-xs">
+                <div
+                  className="rounded-xl border p-2.5"
+                  style={{ borderColor: 'var(--prism-border)', background: 'var(--prism-canvas)' }}
                 >
-                  复制摘要
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    setLinkedConv(null);
-                    setContinueLatest(false);
-                    if (compressResult.workspace) setWorkspace(compressResult.workspace);
-                    setPrompt(
-                      `以下是上一轮压缩后的上下文交接摘要，请在此基础上继续后续工作：\n\n${compressResult.summary}\n\n下一步指令：`,
-                    );
-                    setCompressResult(null);
-                    notify('已将压缩摘要填入指令台，可开启全新的精简会话', 'ok');
-                  }}
-                  icon={<Sparkles className="h-3.5 w-3.5" />}
+                  <div className="text-[10px]" style={{ color: 'var(--prism-text-dim)' }}>
+                    压缩前估算
+                  </div>
+                  <div className="mt-0.5 font-bold">
+                    {formatNumber(compressResult.originalTokens)}
+                  </div>
+                </div>
+                <div
+                  className="rounded-xl border p-2.5"
+                  style={{ borderColor: 'var(--prism-border)', background: 'var(--prism-canvas)' }}
                 >
-                  带摘要开启新会话
-                </Button>
+                  <div className="text-[10px]" style={{ color: 'var(--prism-text-dim)' }}>
+                    压缩后摘要
+                  </div>
+                  <div className="mt-0.5 font-bold text-emerald-500">
+                    {formatNumber(compressResult.compressedTokens)}
+                  </div>
+                </div>
+                <div
+                  className="rounded-xl border p-2.5"
+                  style={{ borderColor: 'var(--prism-border)', background: 'var(--prism-canvas)' }}
+                >
+                  <div className="text-[10px]" style={{ color: 'var(--prism-text-dim)' }}>
+                    释放上下文
+                  </div>
+                  <div className="mt-0.5 font-bold" style={{ color: 'var(--prism-accent)' }}>
+                    -{formatNumber(compressResult.savedTokens)}
+                  </div>
+                </div>
+              </div>
+              <div
+                className="rounded-xl border p-3.5"
+                style={{ borderColor: 'var(--prism-border)', background: 'var(--prism-canvas)' }}
+              >
+                <MarkdownRenderer content={compressResult.compressedSummary} isDark={isPrismDark} />
               </div>
             </div>
-          )
-        }
-      >
-        {compressResult && (
-          <div className="space-y-3 text-xs">
-            <div className="grid gap-2.5 sm:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">
-                <div className="text-[11px] text-slate-400">压缩前估算</div>
-                <div className="mt-0.5 text-sm font-bold font-mono">
-                  {formatTokens(compressResult.beforeTokens)} tok
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">
-                <div className="text-[11px] text-slate-400">压缩后摘要</div>
-                <div className="mt-0.5 text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                  {formatTokens(compressResult.afterTokens)} tok
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">
-                <div className="text-[11px] text-slate-400">释放上下文</div>
-                <div className="mt-0.5 text-sm font-bold font-mono text-indigo-600 dark:text-indigo-400">
-                  {compressResult.savedPercent}%
-                </div>
-              </div>
+            <div
+              className="flex items-center justify-end gap-2 border-t px-4 py-3"
+              style={{ borderColor: 'var(--prism-border)' }}
+            >
+              <button
+                type="button"
+                onClick={() => setCompressResult(null)}
+                className="rounded-xl border px-3.5 py-1.5 text-xs"
+                style={{ borderColor: 'var(--prism-border-strong)' }}
+              >
+                关闭
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLinkedConv(null);
+                  setTurns([]);
+                  setPrompt(`${compressResult.compressedSummary}\n\n接下来请帮我：`);
+                  if (compressResult.workspace) setWorkspace(compressResult.workspace);
+                  setCompressResult(null);
+                  notify('已载入压缩摘要到输入框，可开启全新轻量化会话', 'ok');
+                }}
+                className="rounded-xl px-4 py-1.5 text-xs font-semibold text-white"
+                style={{ background: 'var(--prism-accent)' }}
+              >
+                带摘要开启新会话
+              </button>
             </div>
-            <pre className="rounded-xl bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-words">
-              {compressResult.summary}
-            </pre>
           </div>
-        )}
-      </ModalDialog>
+        </div>
+      )}
     </div>
   );
 }

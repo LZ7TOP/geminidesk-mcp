@@ -18,58 +18,61 @@ import type { ToolRegistry } from '../utils/toolRegistry.js';
 
 export type AntigravityTaskStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'timeout';
 
-export interface AntigravityModelPreset {
+export interface AntigravityModelInfo {
   id: string;
   label: string;
   provider: string;
+  family: string;
+  effort: string;
   contextWindow: number;
   tag: string;
+  accent: 'cobalt' | 'iris' | 'amber' | 'emerald' | 'slate';
 }
 
-export const ANTIGRAVITY_MODEL_PRESETS: AntigravityModelPreset[] = [
-  {
-    id: 'gemini-3.1-pro-high',
-    label: 'Gemini 3.1 Pro (High)',
-    provider: 'Google',
-    contextWindow: 1_000_000,
-    tag: '旗舰推理',
-  },
-  {
-    id: 'gemini-3.1-pro-low',
-    label: 'Gemini 3.1 Pro (Low)',
-    provider: 'Google',
-    contextWindow: 1_000_000,
-    tag: '均衡开发',
-  },
-  {
-    id: 'gemini-3-flash',
-    label: 'Gemini 3 Flash',
-    provider: 'Google',
-    contextWindow: 1_000_000,
-    tag: '极速响应',
-  },
-  {
-    id: 'claude-sonnet-4.6-thinking',
-    label: 'Claude Sonnet 4.6 (Thinking)',
-    provider: 'Anthropic',
-    contextWindow: 200_000,
-    tag: '深度编码',
-  },
-  {
-    id: 'claude-opus-4.6-thinking',
-    label: 'Claude Opus 4.6 (Thinking)',
-    provider: 'Anthropic',
-    contextWindow: 200_000,
-    tag: '复杂重构',
-  },
-  {
-    id: 'gpt-oss-120b-medium',
-    label: 'GPT-OSS 120B (Medium)',
-    provider: 'OpenAI',
-    contextWindow: 128_000,
-    tag: '通用协作',
-  },
-];
+export interface OfficialQuotaBucket {
+  id: string;
+  name: string;
+  description: string;
+  window: string;
+  remainingFraction: number;
+  remainingPercent: number;
+  resetTime: string;
+}
+
+export interface OfficialQuotaGroup {
+  name: string;
+  description: string;
+  buckets: OfficialQuotaBucket[];
+}
+
+export interface OfficialQuotaInfo {
+  source: 'official' | 'unavailable';
+  fetchedAt: string;
+  description: string;
+  groups: OfficialQuotaGroup[];
+  credits: {
+    remainingCredits: number;
+    upgradeUri: string | null;
+  } | null;
+  error?: string;
+}
+
+export interface OfficialModelsResult {
+  source: 'official' | 'fallback';
+  fetchedAt: string;
+  models: AntigravityModelInfo[];
+  error?: string;
+}
+
+export interface AntigravityStepEvent {
+  stepIndex: number;
+  stepType: string;
+  state: string;
+  toolName?: string;
+  textDelta?: string;
+  thinkingDelta?: string;
+  durationSeconds?: number;
+}
 
 export interface AntigravityTaskRecord {
   id: string;
@@ -79,6 +82,8 @@ export interface AntigravityTaskRecord {
   continueLatest: boolean;
   conversationId?: string;
   model: string;
+  effort?: string;
+  mode?: string;
   autoApprove: boolean;
   sandbox: boolean;
   status: AntigravityTaskStatus;
@@ -87,13 +92,24 @@ export interface AntigravityTaskRecord {
   durationMs: number;
   exitCode: number | null;
   stdout: string;
+  thinking: string;
   stderr: string;
   error?: string;
   inputTokens: number;
   outputTokens: number;
+  thinkingTokens: number;
+  cacheReadTokens: number;
   totalTokens: number;
+  usageSource: 'official' | 'estimated';
   ttftMs: number | null;
   tokensPerSec: number;
+  steps: Array<{
+    stepIndex: number;
+    stepType: string;
+    state: string;
+    toolName?: string;
+    durationSeconds?: number;
+  }>;
 }
 
 export interface AntigravityConversationInfo {
@@ -115,6 +131,8 @@ export interface AntigravityConversationInfo {
 interface DailyUsageBucket {
   inputTokens: number;
   outputTokens: number;
+  thinkingTokens: number;
+  cacheReadTokens: number;
   totalTokens: number;
   tasks: number;
   successTasks: number;
@@ -124,12 +142,59 @@ interface PersistedUsageData {
   daily: Record<string, DailyUsageBucket>;
   totalInputTokens: number;
   totalOutputTokens: number;
+  totalThinkingTokens: number;
+  totalCacheReadTokens: number;
   totalTasks: number;
   peakTokensPerSec: number;
 }
 
+export const FALLBACK_MODEL_PRESETS: AntigravityModelInfo[] = [
+  {
+    id: 'gemini-4-hydrogen-high',
+    label: 'Gemini 4 Hydrogen (High)',
+    provider: 'Google',
+    family: 'Gemini 4 Hydrogen',
+    effort: 'High',
+    contextWindow: 512_000,
+    tag: '深度推理',
+    accent: 'cobalt',
+  },
+  {
+    id: 'gemini-4-hydrogen-xhigh',
+    label: 'Gemini 4 Hydrogen (XHigh)',
+    provider: 'Google',
+    family: 'Gemini 4 Hydrogen',
+    effort: 'XHigh',
+    contextWindow: 512_000,
+    tag: '极限推理',
+    accent: 'iris',
+  },
+  {
+    id: 'gemini-4-hydrogen-medium',
+    label: 'Gemini 4 Hydrogen (Medium)',
+    provider: 'Google',
+    family: 'Gemini 4 Hydrogen',
+    effort: 'Medium',
+    contextWindow: 512_000,
+    tag: '均衡开发',
+    accent: 'emerald',
+  },
+  {
+    id: 'gemini-4-hydrogen-low',
+    label: 'Gemini 4 Hydrogen (Low)',
+    provider: 'Google',
+    family: 'Gemini 4 Hydrogen',
+    effort: 'Low',
+    contextWindow: 512_000,
+    tag: '极速响应',
+    accent: 'amber',
+  },
+];
+
 const MAX_TASK_HISTORY = 60;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+const MODELS_CACHE_TTL_MS = 60_000;
+const QUOTA_CACHE_TTL_MS = 45_000;
 const USAGE_FILE_PATH = path.join(
   os.homedir(),
   '.local-system-mcp',
@@ -139,6 +204,13 @@ const USAGE_FILE_PATH = path.join(
 
 const taskHistory: AntigravityTaskRecord[] = [];
 const activeHandles = new Map<string, StreamCommandHandle>();
+
+let cachedModels: { expiresAt: number; data: OfficialModelsResult } | null = null;
+let cachedQuota: { expiresAt: number; data: OfficialQuotaInfo } | null = null;
+
+export function invalidateOfficialCache(): void {
+  cachedQuota = null;
+}
 
 export function estimateTokens(text: string): number {
   if (!text) return 0;
@@ -158,15 +230,61 @@ export function estimateTokens(text: string): number {
   return Math.max(1, Math.round(cjkCount / 1.4 + otherCount / 4));
 }
 
-function getModelMeta(modelId: string): AntigravityModelPreset {
+function classifyModelInfo(id: string, rawLabel?: string): AntigravityModelInfo {
+  const cleanId = id.trim();
+  const label = (rawLabel || cleanId).trim();
+  const lower = cleanId.toLowerCase();
+
+  let provider = 'Google';
+  if (lower.includes('claude')) provider = 'Anthropic';
+  else if (lower.includes('gpt') || lower.includes('o3') || lower.includes('o4'))
+    provider = 'OpenAI';
+
+  let effort = 'Standard';
+  let tag = '通用模型';
+  let accent: AntigravityModelInfo['accent'] = 'cobalt';
+  if (lower.includes('xhigh') || lower.includes('max')) {
+    effort = 'XHigh';
+    tag = '极限推理';
+    accent = 'iris';
+  } else if (lower.includes('high') || lower.includes('opus') || lower.includes('thinking')) {
+    effort = 'High';
+    tag = '深度推理';
+    accent = 'cobalt';
+  } else if (lower.includes('medium') || lower.includes('sonnet')) {
+    effort = 'Medium';
+    tag = '均衡开发';
+    accent = 'emerald';
+  } else if (lower.includes('low') || lower.includes('flash') || lower.includes('mini')) {
+    effort = 'Low';
+    tag = '极速响应';
+    accent = 'amber';
+  }
+
+  let contextWindow = 512_000;
+  if (lower.includes('gemini-3') || lower.includes('gemini-2.5')) contextWindow = 1_000_000;
+  else if (lower.includes('claude')) contextWindow = 200_000;
+  else if (lower.includes('gpt')) contextWindow = 128_000;
+
+  const family = label.replace(/\s*\([^)]*\)\s*$/, '').trim() || cleanId;
+
+  return {
+    id: cleanId,
+    label,
+    provider,
+    family,
+    effort,
+    contextWindow,
+    tag,
+    accent,
+  };
+}
+
+function getModelMeta(modelId: string): AntigravityModelInfo {
+  const pool = cachedModels?.data.models.length ? cachedModels.data.models : FALLBACK_MODEL_PRESETS;
   return (
-    ANTIGRAVITY_MODEL_PRESETS.find((m) => m.id === modelId) ?? {
-      id: modelId || 'gemini-3.1-pro-high',
-      label: modelId || 'Gemini 3.1 Pro (High)',
-      provider: 'Custom',
-      contextWindow: 1_000_000,
-      tag: '自定义',
-    }
+    pool.find((m) => m.id === modelId) ??
+    classifyModelInfo(modelId || pool[0]?.id || 'gemini-4-hydrogen-high')
   );
 }
 
@@ -192,6 +310,8 @@ function loadUsageStore(): PersistedUsageData {
         daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},
         totalInputTokens: Number(parsed.totalInputTokens) || 0,
         totalOutputTokens: Number(parsed.totalOutputTokens) || 0,
+        totalThinkingTokens: Number(parsed.totalThinkingTokens) || 0,
+        totalCacheReadTokens: Number(parsed.totalCacheReadTokens) || 0,
         totalTasks: Number(parsed.totalTasks) || 0,
         peakTokensPerSec: Number(parsed.peakTokensPerSec) || 0,
       };
@@ -203,6 +323,8 @@ function loadUsageStore(): PersistedUsageData {
     daily: {},
     totalInputTokens: 0,
     totalOutputTokens: 0,
+    totalThinkingTokens: 0,
+    totalCacheReadTokens: 0,
     totalTasks: 0,
     peakTokensPerSec: 0,
   };
@@ -230,12 +352,16 @@ function commitTaskUsage(task: AntigravityTaskRecord): void {
   const bucket = usageStore.daily[dayKey] ?? {
     inputTokens: 0,
     outputTokens: 0,
+    thinkingTokens: 0,
+    cacheReadTokens: 0,
     totalTokens: 0,
     tasks: 0,
     successTasks: 0,
   };
   bucket.inputTokens += task.inputTokens;
   bucket.outputTokens += task.outputTokens;
+  bucket.thinkingTokens = (bucket.thinkingTokens || 0) + task.thinkingTokens;
+  bucket.cacheReadTokens = (bucket.cacheReadTokens || 0) + task.cacheReadTokens;
   bucket.totalTokens += task.totalTokens;
   bucket.tasks += 1;
   if (task.status === 'completed') {
@@ -244,6 +370,8 @@ function commitTaskUsage(task: AntigravityTaskRecord): void {
   usageStore.daily[dayKey] = bucket;
   usageStore.totalInputTokens += task.inputTokens;
   usageStore.totalOutputTokens += task.outputTokens;
+  usageStore.totalThinkingTokens += task.thinkingTokens;
+  usageStore.totalCacheReadTokens += task.cacheReadTokens;
   usageStore.totalTasks += 1;
   if (task.tokensPerSec > usageStore.peakTokensPerSec) {
     usageStore.peakTokensPerSec = task.tokensPerSec;
@@ -251,7 +379,297 @@ function commitTaskUsage(task: AntigravityTaskRecord): void {
   saveUsageStore();
 }
 
-function buildQuotaAndMetrics(configStore: ConfigStore) {
+export function resolveAgyExecutable(configuredPath: string): string {
+  const custom = configuredPath.trim();
+  if (custom && custom !== 'agy') {
+    if (path.isAbsolute(custom) && fsSync.existsSync(custom)) {
+      return custom;
+    }
+    const resolvedCustom = resolveExecutable(custom);
+    if (resolvedCustom !== custom) {
+      return resolvedCustom;
+    }
+  }
+
+  const fromPath = resolveExecutable('agy');
+  if (fromPath !== 'agy' && fsSync.existsSync(fromPath)) {
+    return fromPath;
+  }
+
+  const home = os.homedir();
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(home, '.local', 'bin', 'agy.exe'),
+          path.join(home, '.gemini', 'bin', 'agy.exe'),
+          path.join(home, 'AppData', 'Local', 'Programs', 'Antigravity', 'bin', 'agy.exe'),
+        ]
+      : [
+          path.join(home, '.local', 'bin', 'agy'),
+          path.join(home, '.gemini', 'bin', 'agy'),
+          '/usr/local/bin/agy',
+          '/opt/homebrew/bin/agy',
+          '/Applications/Antigravity.app/Contents/Resources/app/bin/agy',
+          '/Applications/Antigravity IDE.app/Contents/Resources/app/bin/agy',
+        ];
+
+  for (const candidate of candidates) {
+    try {
+      if (fsSync.existsSync(candidate)) {
+        return candidate;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return custom || 'agy';
+}
+
+export async function fetchOfficialModels(
+  binaryPath: string,
+  forceRefresh = false,
+): Promise<OfficialModelsResult> {
+  const now = Date.now();
+  if (!forceRefresh && cachedModels && cachedModels.expiresAt > now) {
+    return cachedModels.data;
+  }
+
+  try {
+    const res = await runProcess(binaryPath, ['models'], {
+      timeoutMs: 20_000,
+      maxOutputBytes: 64 * 1024,
+    });
+    const combined = `${res.stdout}\n${res.stderr}`;
+    const models: AntigravityModelInfo[] = [];
+    const seen = new Set<string>();
+
+    for (const rawLine of combined.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.toLowerCase().startsWith('fetching') || line.startsWith('Usage')) {
+        continue;
+      }
+      const tabParts = line
+        .split('\t')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (tabParts.length >= 2) {
+        const [id, label] = tabParts;
+        if (!seen.has(id)) {
+          seen.add(id);
+          models.push(classifyModelInfo(id, label));
+        }
+        continue;
+      }
+      const multiSpace = line
+        .split(/\s{2,}/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (multiSpace.length >= 2 && /^[a-z0-9._-]+$/i.test(multiSpace[0])) {
+        const [id, label] = multiSpace;
+        if (!seen.has(id)) {
+          seen.add(id);
+          models.push(classifyModelInfo(id, label));
+        }
+      }
+    }
+
+    if (models.length > 0) {
+      const data: OfficialModelsResult = {
+        source: 'official',
+        fetchedAt: new Date().toISOString(),
+        models,
+      };
+      cachedModels = { expiresAt: now + MODELS_CACHE_TTL_MS, data };
+      return data;
+    }
+
+    return {
+      source: 'fallback',
+      fetchedAt: new Date().toISOString(),
+      models: FALLBACK_MODEL_PRESETS,
+      error: res.stderr.trim() || '未能从 agy models 解析到模型列表',
+    };
+  } catch (err) {
+    return {
+      source: 'fallback',
+      fetchedAt: new Date().toISOString(),
+      models: FALLBACK_MODEL_PRESETS,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function extractFirstJsonObject(raw: string): Record<string, unknown> | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    // find line starting with '{'
+    for (const line of trimmed.split(/\r?\n/)) {
+      const t = line.trim();
+      if (t.startsWith('{') && t.endsWith('}')) {
+        try {
+          return JSON.parse(t) as Record<string, unknown>;
+        } catch {
+          // continue
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export async function fetchOfficialQuota(
+  binaryPath: string,
+  forceRefresh = false,
+): Promise<OfficialQuotaInfo> {
+  const now = Date.now();
+  if (!forceRefresh && cachedQuota && cachedQuota.expiresAt > now) {
+    return cachedQuota.data;
+  }
+
+  try {
+    const [usageRes, creditsRes] = await Promise.all([
+      runProcess(
+        binaryPath,
+        ['--print-timeout', '30s', '--output-format', 'json', '--print=/usage'],
+        { timeoutMs: 35_000, maxOutputBytes: 128 * 1024 },
+      ).catch((e) => ({
+        exitCode: 1,
+        stdout: '',
+        stderr: e instanceof Error ? e.message : String(e),
+      })),
+      runProcess(
+        binaryPath,
+        ['--print-timeout', '20s', '--output-format', 'json', '--print=/credits'],
+        { timeoutMs: 25_000, maxOutputBytes: 64 * 1024 },
+      ).catch(() => null),
+    ]);
+
+    const usageJson = extractFirstJsonObject(usageRes.stdout);
+    const commandData = (
+      usageJson?.command as { data?: { description?: string; groups?: unknown[] } } | undefined
+    )?.data;
+
+    const groups: OfficialQuotaGroup[] = [];
+    if (Array.isArray(commandData?.groups)) {
+      for (const g of commandData.groups) {
+        const groupObj = g as {
+          name?: string;
+          description?: string;
+          buckets?: Array<{
+            id?: string;
+            name?: string;
+            description?: string;
+            window?: string;
+            remaining_fraction?: number;
+            reset_time?: string;
+          }>;
+        };
+        const buckets: OfficialQuotaBucket[] = [];
+        if (Array.isArray(groupObj.buckets)) {
+          for (const b of groupObj.buckets) {
+            const frac =
+              typeof b.remaining_fraction === 'number'
+                ? Math.max(0, Math.min(1, b.remaining_fraction))
+                : 0;
+            buckets.push({
+              id: String(b.id || b.window || 'bucket'),
+              name: String(b.name || b.id || 'Limit'),
+              description: String(b.description || ''),
+              window: String(b.window || ''),
+              remainingFraction: frac,
+              remainingPercent: Number((frac * 100).toFixed(1)),
+              resetTime: String(b.reset_time || ''),
+            });
+          }
+        }
+        groups.push({
+          name: String(groupObj.name || 'Models'),
+          description: String(groupObj.description || ''),
+          buckets,
+        });
+      }
+    }
+
+    let credits: OfficialQuotaInfo['credits'] = null;
+    if (creditsRes && creditsRes.exitCode === 0) {
+      const creditsJson = extractFirstJsonObject(creditsRes.stdout);
+      const cData = (
+        creditsJson?.command as
+          { data?: { remaining_credits?: number; upgrade_uri?: string } } | undefined
+      )?.data;
+      if (cData && typeof cData.remaining_credits === 'number') {
+        credits = {
+          remainingCredits: cData.remaining_credits,
+          upgradeUri: typeof cData.upgrade_uri === 'string' ? cData.upgrade_uri : null,
+        };
+      }
+    }
+
+    if (groups.length > 0) {
+      const data: OfficialQuotaInfo = {
+        source: 'official',
+        fetchedAt: new Date().toISOString(),
+        description: String(commandData?.description || ''),
+        groups,
+        credits,
+      };
+      cachedQuota = { expiresAt: now + QUOTA_CACHE_TTL_MS, data };
+      return data;
+    }
+
+    return {
+      source: 'unavailable',
+      fetchedAt: new Date().toISOString(),
+      description: '',
+      groups: [],
+      credits,
+      error: usageRes.stderr?.trim() || '官方 /usage 接口未返回额度分组',
+    };
+  } catch (err) {
+    return {
+      source: 'unavailable',
+      fetchedAt: new Date().toISOString(),
+      description: '',
+      groups: [],
+      credits: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function getOfficialAntigravitySnapshot(
+  configStore: ConfigStore,
+  forceRefresh = false,
+) {
+  const cfg = configStore.get();
+  const binPath = resolveAgyExecutable(cfg.antigravity.binaryPath);
+  const [modelsRes, quotaRes] = await Promise.all([
+    fetchOfficialModels(binPath, forceRefresh),
+    fetchOfficialQuota(binPath, forceRefresh),
+  ]);
+
+  let activeModel = cfg.antigravity.activeModel || '';
+  if (
+    modelsRes.models.length > 0 &&
+    (!activeModel || !modelsRes.models.some((m) => m.id === activeModel))
+  ) {
+    activeModel = modelsRes.models[0].id;
+  }
+
+  return {
+    binaryPath: binPath,
+    activeModel,
+    models: modelsRes,
+    quota: quotaRes,
+    telemetry: buildLocalTelemetry(configStore),
+  };
+}
+
+function buildLocalTelemetry(configStore: ConfigStore) {
   const agyCfg = configStore.get().antigravity;
   const todayKey = getTodayKey();
   const monthPrefix = getMonthPrefix();
@@ -259,6 +677,8 @@ function buildQuotaAndMetrics(configStore: ConfigStore) {
   const savedToday = usageStore.daily[todayKey] ?? {
     inputTokens: 0,
     outputTokens: 0,
+    thinkingTokens: 0,
+    cacheReadTokens: 0,
     totalTokens: 0,
     tasks: 0,
     successTasks: 0,
@@ -266,17 +686,23 @@ function buildQuotaAndMetrics(configStore: ConfigStore) {
 
   let liveInput = 0;
   let liveOutput = 0;
+  let liveThinking = 0;
+  let liveCacheRead = 0;
   let liveTasks = 0;
   for (const t of taskHistory) {
     if (t.status === 'running') {
       liveInput += t.inputTokens;
       liveOutput += t.outputTokens;
+      liveThinking += t.thinkingTokens;
+      liveCacheRead += t.cacheReadTokens;
       liveTasks += 1;
     }
   }
 
   const todayInputTokens = savedToday.inputTokens + liveInput;
   const todayOutputTokens = savedToday.outputTokens + liveOutput;
+  const todayThinkingTokens = (savedToday.thinkingTokens || 0) + liveThinking;
+  const todayCacheReadTokens = (savedToday.cacheReadTokens || 0) + liveCacheRead;
   const todayTotalTokens = todayInputTokens + todayOutputTokens;
   const todayTasks = savedToday.tasks + liveTasks;
 
@@ -315,7 +741,7 @@ function buildQuotaAndMetrics(configStore: ConfigStore) {
       : 0;
 
   const recentSeries = taskHistory
-    .slice(0, 12)
+    .slice(0, 14)
     .reverse()
     .map((t) => ({
       taskId: t.id,
@@ -335,6 +761,8 @@ function buildQuotaAndMetrics(configStore: ConfigStore) {
       date: todayKey,
       inputTokens: todayInputTokens,
       outputTokens: todayOutputTokens,
+      thinkingTokens: todayThinkingTokens,
+      cacheReadTokens: todayCacheReadTokens,
       totalTokens: todayTotalTokens,
       remainingTokens: Math.max(0, dailyTokenLimit - todayTotalTokens),
       tokenUsedPercent: Number(
@@ -357,6 +785,8 @@ function buildQuotaAndMetrics(configStore: ConfigStore) {
     lifetime: {
       inputTokens: usageStore.totalInputTokens + liveInput,
       outputTokens: usageStore.totalOutputTokens + liveOutput,
+      thinkingTokens: usageStore.totalThinkingTokens + liveThinking,
+      cacheReadTokens: usageStore.totalCacheReadTokens + liveCacheRead,
       totalTokens:
         usageStore.totalInputTokens + usageStore.totalOutputTokens + liveInput + liveOutput,
       tasks: usageStore.totalTasks + liveTasks,
@@ -383,9 +813,9 @@ function parseWorkspaceUri(raw: string): string {
   return raw || '';
 }
 
-async function listAntigravityConversations(
+export async function listAntigravityConversations(
   limit = 25,
-  contextWindow = 1_000_000,
+  contextWindow = 512_000,
 ): Promise<AntigravityConversationInfo[]> {
   const dbPath = path.join(os.homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
   if (!fsSync.existsSync(dbPath)) {
@@ -421,9 +851,11 @@ async function listAntigravityConversations(
   try {
     const res = await runProcess(sqlite, ['-readonly', '-json', dbPath, sql], {
       timeoutMs: 8000,
-      maxOutputBytes: 2 * 1024 * 1024,
+      maxOutputBytes: 512 * 1024,
     });
-    if (res.exitCode !== 0 || !res.stdout.trim()) return [];
+    if (res.exitCode !== 0 || !res.stdout.trim()) {
+      return [];
+    }
     const rows = JSON.parse(res.stdout) as Array<{
       conversation_id: string;
       title: string;
@@ -432,33 +864,29 @@ async function listAntigravityConversations(
       status: string;
       workspace_uris: string;
       last_modified_time: string;
-      parent_conversation_id: string;
+      parent_conversation_id: string | null;
       user_chars: number;
       agent_chars: number;
     }>;
 
     return rows.map((r) => {
       const stepCount = Number(r.step_count) || 0;
-      const userChars = Number(r.user_chars) || 0;
-      const agentChars = Number(r.agent_chars) || 0;
-      const estInput = userChars > 0 ? Math.round(userChars / 2.6) : Math.round(stepCount * 85);
-      const estOutput = agentChars > 0 ? Math.round(agentChars / 2.6) : Math.round(stepCount * 140);
+      const estInput = Math.max(Math.round((Number(r.user_chars) || 0) / 2.2), stepCount * 220);
+      const estOutput = Math.max(Math.round((Number(r.agent_chars) || 0) / 2.2), stepCount * 380);
       const estTotal = estInput + estOutput;
       const occupancyPercent = Number(
         Math.min(100, (estTotal / Math.max(10_000, contextWindow)) * 100).toFixed(2),
       );
+
       return {
         id: r.conversation_id,
-        title:
-          r.title?.trim() ||
-          r.preview?.trim().slice(0, 48) ||
-          `会话 ${r.conversation_id.slice(0, 8)}`,
-        preview: r.preview?.trim() || '',
+        title: (r.title || '').trim() || '未命名会话',
+        preview: (r.preview || '').trim().slice(0, 160),
         stepCount,
-        status: r.status || 'IDLE',
-        workspace: parseWorkspaceUri(r.workspace_uris),
+        status: r.status || 'UNKNOWN',
+        workspace: parseWorkspaceUri(r.workspace_uris || ''),
         lastModifiedTime: r.last_modified_time || '',
-        parentConversationId: r.parent_conversation_id?.trim() || null,
+        parentConversationId: r.parent_conversation_id || null,
         estimatedInputTokens: estInput,
         estimatedOutputTokens: estOutput,
         estimatedTotalTokens: estTotal,
@@ -471,54 +899,59 @@ async function listAntigravityConversations(
   }
 }
 
-export function resolveAgyExecutable(configuredPath?: string): string {
-  const custom = configuredPath?.trim();
-  if (custom && custom !== 'agy') {
-    return custom;
+async function readConversationContentForCompress(conversationId: string): Promise<{
+  title: string;
+  preview: string;
+  stepCount: number;
+  workspace: string;
+  userBody: string;
+  agentBody: string;
+} | null> {
+  const dbPath = path.join(os.homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
+  if (!fsSync.existsSync(dbPath)) {
+    return null;
   }
-  const home = os.homedir();
-  const fallbacks =
-    process.platform === 'win32'
-      ? [
-          path.join(home, '.local', 'bin', 'agy.exe'),
-          path.join(home, '.local', 'bin', 'agy.cmd'),
-          process.env.LOCALAPPDATA
-            ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Antigravity', 'agy.exe')
-            : '',
-        ].filter(Boolean)
-      : [path.join(home, '.local', 'bin', 'agy'), '/opt/homebrew/bin/agy', '/usr/local/bin/agy'];
-
-  return resolveExecutable('agy', fallbacks);
-}
-
-function buildAgyPrintArgs(options: {
-  prompt: string;
-  timeoutSec: number;
-  autoApprove: boolean;
-  sandbox: boolean;
-  continueLatest: boolean;
-  conversationId?: string;
-  addDirs: string[];
-}): string[] {
-  // CRITICAL: agy --print takes the prompt as its flag value (--print=<prompt>).
-  // Place all other flags before --print=<prompt> so --print never swallows another flag.
-  const cliArgs: string[] = ['--print-timeout', `${options.timeoutSec}s`];
-  if (options.autoApprove) {
-    cliArgs.push('--dangerously-skip-permissions');
+  const safeId = conversationId.replace(/'/g, "''");
+  const sqlite = resolveExecutable('sqlite3');
+  const sql = `
+    SELECT
+      cs.title,
+      cs.preview,
+      cs.step_count,
+      cs.workspace_uris,
+      COALESCE((SELECT group_concat(user_body, char(10)) FROM conversations_fts WHERE conversation_id = '${safeId}'), '') AS user_body,
+      COALESCE((SELECT group_concat(agent_body, char(10)) FROM conversations_fts WHERE conversation_id = '${safeId}'), '') AS agent_body
+    FROM conversation_summaries cs
+    WHERE cs.conversation_id = '${safeId}'
+    LIMIT 1;
+  `;
+  try {
+    const res = await runProcess(sqlite, ['-readonly', '-json', dbPath, sql], {
+      timeoutMs: 8000,
+      maxOutputBytes: 1024 * 1024,
+    });
+    if (res.exitCode !== 0 || !res.stdout.trim()) return null;
+    const rows = JSON.parse(res.stdout) as Array<{
+      title: string;
+      preview: string;
+      step_count: number;
+      workspace_uris: string;
+      user_body: string;
+      agent_body: string;
+    }>;
+    if (!rows.length) return null;
+    const row = rows[0];
+    return {
+      title: row.title || '未命名会话',
+      preview: row.preview || '',
+      stepCount: Number(row.step_count) || 0,
+      workspace: parseWorkspaceUri(row.workspace_uris || ''),
+      userBody: row.user_body || '',
+      agentBody: row.agent_body || '',
+    };
+  } catch {
+    return null;
   }
-  if (options.sandbox) {
-    cliArgs.push('--sandbox');
-  }
-  if (options.conversationId?.trim()) {
-    cliArgs.push('--conversation', options.conversationId.trim());
-  } else if (options.continueLatest) {
-    cliArgs.push('--continue');
-  }
-  for (const dir of options.addDirs) {
-    cliArgs.push('--add-dir', dir);
-  }
-  cliArgs.push(`--print=${options.prompt}`);
-  return cliArgs;
 }
 
 function recordTask(task: AntigravityTaskRecord): void {
@@ -531,23 +964,531 @@ function recordTask(task: AntigravityTaskRecord): void {
 function summarizeTask(task: AntigravityTaskRecord) {
   return {
     id: task.id,
-    status: task.status,
+    prompt: task.prompt.length > 200 ? `${task.prompt.slice(0, 200)}...` : task.prompt,
     workspace: task.workspace,
-    model: task.model,
+    addDirs: task.addDirs,
+    continueLatest: task.continueLatest,
     conversationId: task.conversationId ?? null,
-    promptPreview: task.prompt.length > 140 ? `${task.prompt.slice(0, 140)}...` : task.prompt,
+    model: task.model,
+    effort: task.effort ?? null,
+    mode: task.mode ?? null,
+    autoApprove: task.autoApprove,
+    sandbox: task.sandbox,
+    status: task.status,
     startedAt: task.startedAt,
     finishedAt: task.finishedAt ?? null,
-    durationMs:
-      task.status === 'running' ? Date.now() - Date.parse(task.startedAt) : task.durationMs,
+    durationMs: task.durationMs,
     exitCode: task.exitCode,
     outputLength: task.stdout.length,
     inputTokens: task.inputTokens,
     outputTokens: task.outputTokens,
+    thinkingTokens: task.thinkingTokens,
+    cacheReadTokens: task.cacheReadTokens,
     totalTokens: task.totalTokens,
+    usageSource: task.usageSource,
     ttftMs: task.ttftMs,
     tokensPerSec: task.tokensPerSec,
+    outputPreview: task.stdout.length > 400 ? `${task.stdout.slice(0, 400)}...` : task.stdout,
     error: task.error ?? null,
+  };
+}
+
+/**
+ * 构建 agy CLI 非交互执行参数（支持 --output-format stream-json、--model、--effort、--mode）
+ * 注意：--print=<prompt> 必须绑定等号格式并放在末尾，避免 agy 把后续 flag 误识别为 prompt。
+ */
+export function buildAgyPrintArgs(opts: {
+  prompt: string;
+  timeoutSec: number;
+  model?: string;
+  effort?: string;
+  mode?: string;
+  outputFormat?: 'text' | 'json' | 'stream-json';
+  autoApprove: boolean;
+  sandbox: boolean;
+  continueLatest: boolean;
+  conversationId?: string;
+  addDirs: string[];
+}): string[] {
+  const args: string[] = ['--print-timeout', `${opts.timeoutSec}s`];
+
+  if (opts.outputFormat) {
+    args.push('--output-format', opts.outputFormat);
+  }
+  if (opts.model && opts.model.trim()) {
+    args.push('--model', opts.model.trim());
+  }
+  if (opts.effort && opts.effort.trim()) {
+    args.push('--effort', opts.effort.trim());
+  }
+  if (opts.mode && opts.mode.trim()) {
+    args.push('--mode', opts.mode.trim());
+  }
+  if (opts.autoApprove) {
+    args.push('--dangerously-skip-permissions');
+  }
+  if (opts.sandbox) {
+    args.push('--sandbox');
+  }
+  if (opts.conversationId && opts.conversationId.trim()) {
+    args.push('--conversation', opts.conversationId.trim());
+  } else if (opts.continueLatest) {
+    args.push('--continue');
+  }
+  for (const dir of opts.addDirs) {
+    args.push('--add-dir', dir);
+  }
+
+  args.push(`--print=${opts.prompt}`);
+  return args;
+}
+
+export interface StreamTaskOptions {
+  prompt: string;
+  workspace?: string;
+  addDirs?: string[];
+  model?: string;
+  effort?: string;
+  mode?: string;
+  continueLatest?: boolean;
+  conversationId?: string;
+  autoApprove?: boolean;
+  sandbox?: boolean;
+  timeoutSec?: number;
+}
+
+export interface StreamTaskCallbacks {
+  onStart?: (payload: {
+    taskId: string;
+    model: string;
+    workspace: string;
+    startedAt: string;
+  }) => void;
+  onInit?: (payload: {
+    taskId: string;
+    conversationId: string;
+    model: string;
+    toolsCount: number;
+    permissionMode: string;
+  }) => void;
+  onDelta?: (payload: {
+    taskId: string;
+    stepIndex: number;
+    stepType: string;
+    state: string;
+    textDelta?: string;
+    thinkingDelta?: string;
+    toolName?: string;
+    tokensPerSec: number;
+    ttftMs: number | null;
+    usage?: {
+      inputTokens: number;
+      outputTokens: number;
+      thinkingTokens: number;
+      cacheReadTokens: number;
+      totalTokens: number;
+    };
+  }) => void;
+  onStderr?: (payload: { taskId: string; text: string }) => void;
+  onDone?: (task: AntigravityTaskRecord) => void;
+}
+
+export async function startAntigravityTaskStream(
+  configStore: ConfigStore,
+  options: StreamTaskOptions,
+  callbacks: StreamTaskCallbacks = {},
+): Promise<{ task: AntigravityTaskRecord; handle: StreamCommandHandle }> {
+  const config = configStore.get();
+  assertFeatureEnabled(config.antigravity.enabled, 'antigravity');
+
+  const binPath = resolveAgyExecutable(config.antigravity.binaryPath);
+  const targetWorkspace = await resolveAuthorizedPath(
+    options.workspace || config.antigravity.defaultWorkspace || config.terminal.defaultCwd,
+    config,
+  );
+  const workspaceStat = await fs.stat(targetWorkspace);
+  if (!workspaceStat.isDirectory()) {
+    throw new Error(`工作区路径不是文件夹: ${targetWorkspace}`);
+  }
+
+  const resolvedAddDirs: string[] = [];
+  for (const dir of options.addDirs || []) {
+    if (!dir || !dir.trim()) continue;
+    const authDir = await resolveAuthorizedPath(dir, config);
+    resolvedAddDirs.push(authDir);
+  }
+
+  const effectiveTimeoutSec = Math.min(
+    Math.max(10, Math.round(options.timeoutSec ?? config.antigravity.defaultTimeoutSec ?? 300)),
+    1800,
+  );
+  const effectiveAutoApprove = options.autoApprove ?? config.antigravity.autoApprovePermissions;
+  const effectiveSandbox = options.sandbox ?? config.antigravity.sandbox;
+  const effectiveModel = (options.model?.trim() || config.antigravity.activeModel || '').trim();
+  const effectiveEffort = options.effort?.trim() || undefined;
+  const effectiveMode = options.mode?.trim() || undefined;
+
+  const cliArgs = buildAgyPrintArgs({
+    prompt: options.prompt,
+    timeoutSec: effectiveTimeoutSec,
+    model: effectiveModel || undefined,
+    effort: effectiveEffort,
+    mode: effectiveMode,
+    outputFormat: 'stream-json',
+    autoApprove: effectiveAutoApprove,
+    sandbox: effectiveSandbox,
+    continueLatest: Boolean(options.continueLatest),
+    conversationId: options.conversationId?.trim() || undefined,
+    addDirs: resolvedAddDirs,
+  });
+
+  const taskId = `agy_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const startedMs = Date.now();
+  const task: AntigravityTaskRecord = {
+    id: taskId,
+    prompt: options.prompt,
+    workspace: targetWorkspace,
+    addDirs: resolvedAddDirs,
+    continueLatest: Boolean(options.continueLatest),
+    conversationId: options.conversationId?.trim() || undefined,
+    model: effectiveModel || 'default',
+    effort: effectiveEffort,
+    mode: effectiveMode,
+    autoApprove: effectiveAutoApprove,
+    sandbox: effectiveSandbox,
+    status: 'running',
+    startedAt: new Date(startedMs).toISOString(),
+    durationMs: 0,
+    exitCode: null,
+    stdout: '',
+    thinking: '',
+    stderr: '',
+    inputTokens: estimateTokens(options.prompt),
+    outputTokens: 0,
+    thinkingTokens: 0,
+    cacheReadTokens: 0,
+    totalTokens: estimateTokens(options.prompt),
+    usageSource: 'estimated',
+    ttftMs: null,
+    tokensPerSec: 0,
+    steps: [],
+  };
+  recordTask(task);
+
+  runtimeLogger.info(
+    'antigravity',
+    `[${taskId}] 启动流式任务 model=${task.model} cwd=${targetWorkspace} prompt=${options.prompt.slice(0, 80)}`,
+  );
+
+  callbacks.onStart?.({
+    taskId,
+    model: task.model,
+    workspace: targetWorkspace,
+    startedAt: task.startedAt,
+  });
+
+  let lineBuffer = '';
+  let firstTokenAt: number | null = null;
+  let sawStreamJson = false;
+
+  const processNdjsonLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    if (!trimmed.startsWith('{')) {
+      // Plain text fallback if CLI emits non-JSON diagnostic
+      if (!sawStreamJson) {
+        if (firstTokenAt === null) {
+          firstTokenAt = Date.now();
+          task.ttftMs = firstTokenAt - startedMs;
+        }
+        task.stdout += `${line}\n`;
+        task.outputTokens = estimateTokens(task.stdout);
+        task.totalTokens = task.inputTokens + task.outputTokens;
+        const elapsedSec = Math.max(0.1, (Date.now() - firstTokenAt) / 1000);
+        task.tokensPerSec = Number((task.outputTokens / elapsedSec).toFixed(1));
+        callbacks.onDelta?.({
+          taskId,
+          stepIndex: 0,
+          stepType: 'agent_response',
+          state: 'ACTIVE',
+          textDelta: `${line}\n`,
+          tokensPerSec: task.tokensPerSec,
+          ttftMs: task.ttftMs,
+        });
+      }
+      return;
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    sawStreamJson = true;
+
+    const eventType = String(parsed.event || '');
+    if (eventType === 'init') {
+      const convId = String(parsed.conversation_id || '');
+      const initObj = (parsed.init || {}) as {
+        model?: string;
+        tools?: unknown[];
+        permission_mode?: string;
+      };
+      if (convId) task.conversationId = convId;
+      if (initObj.model) task.model = initObj.model;
+      callbacks.onInit?.({
+        taskId,
+        conversationId: convId,
+        model: task.model,
+        toolsCount: Array.isArray(initObj.tools) ? initObj.tools.length : 0,
+        permissionMode: String(initObj.permission_mode || ''),
+      });
+      return;
+    }
+
+    if (eventType === 'step_update') {
+      const su = (parsed.step_update || {}) as {
+        conversation_id?: string;
+        step_index?: number;
+        state?: string;
+        step_type?: string;
+        text_delta?: string;
+        thinking_delta?: string;
+        tool_name?: string;
+        duration_seconds?: number;
+        usage?: {
+          input_tokens?: number;
+          output_tokens?: number;
+          thinking_tokens?: number;
+          cache_read_tokens?: number;
+          total_tokens?: number;
+        };
+      };
+      if (su.conversation_id) task.conversationId = su.conversation_id;
+
+      const stepIndex = Number(su.step_index ?? 0);
+      const stepType = String(su.step_type || '');
+      const state = String(su.state || '');
+      const textDelta = typeof su.text_delta === 'string' ? su.text_delta : undefined;
+      const thinkingDelta = typeof su.thinking_delta === 'string' ? su.thinking_delta : undefined;
+      const toolName = typeof su.tool_name === 'string' ? su.tool_name : undefined;
+
+      if (textDelta) {
+        if (firstTokenAt === null) {
+          firstTokenAt = Date.now();
+          task.ttftMs = firstTokenAt - startedMs;
+        }
+        task.stdout += textDelta;
+      }
+      if (thinkingDelta) {
+        if (firstTokenAt === null) {
+          firstTokenAt = Date.now();
+          task.ttftMs = firstTokenAt - startedMs;
+        }
+        task.thinking += thinkingDelta;
+      }
+
+      if (su.usage && typeof su.usage.total_tokens === 'number' && su.usage.total_tokens > 0) {
+        task.inputTokens = Number(su.usage.input_tokens) || 0;
+        task.outputTokens = Number(su.usage.output_tokens) || 0;
+        task.thinkingTokens = Number(su.usage.thinking_tokens) || 0;
+        task.cacheReadTokens = Number(su.usage.cache_read_tokens) || 0;
+        task.totalTokens = Number(su.usage.total_tokens) || task.inputTokens + task.outputTokens;
+        task.usageSource = 'official';
+      } else if (textDelta || thinkingDelta) {
+        task.outputTokens = estimateTokens(task.stdout + task.thinking);
+        task.totalTokens = task.inputTokens + task.outputTokens;
+      }
+
+      if (firstTokenAt !== null && task.outputTokens > 0) {
+        const genSec = Math.max(0.1, (Date.now() - firstTokenAt) / 1000);
+        task.tokensPerSec = Number((task.outputTokens / genSec).toFixed(1));
+      }
+
+      // Record or update step summary
+      const existingStep = task.steps.find((s) => s.stepIndex === stepIndex);
+      if (existingStep) {
+        existingStep.state = state || existingStep.state;
+        if (toolName) existingStep.toolName = toolName;
+        if (typeof su.duration_seconds === 'number') {
+          existingStep.durationSeconds = su.duration_seconds;
+        }
+      } else if (stepType && stepType !== 'user_input') {
+        task.steps.push({
+          stepIndex,
+          stepType,
+          state,
+          toolName,
+          durationSeconds: su.duration_seconds,
+        });
+      }
+
+      callbacks.onDelta?.({
+        taskId,
+        stepIndex,
+        stepType,
+        state,
+        textDelta,
+        thinkingDelta,
+        toolName,
+        tokensPerSec: task.tokensPerSec,
+        ttftMs: task.ttftMs,
+        usage:
+          su.usage && typeof su.usage.total_tokens === 'number'
+            ? {
+                inputTokens: task.inputTokens,
+                outputTokens: task.outputTokens,
+                thinkingTokens: task.thinkingTokens,
+                cacheReadTokens: task.cacheReadTokens,
+                totalTokens: task.totalTokens,
+              }
+            : undefined,
+      });
+      return;
+    }
+
+    if (eventType === 'result') {
+      const resObj = (parsed.result || {}) as {
+        conversation_id?: string;
+        status?: string;
+        response?: string;
+        duration_seconds?: number;
+        usage?: {
+          input_tokens?: number;
+          output_tokens?: number;
+          thinking_tokens?: number;
+          cache_read_tokens?: number;
+          total_tokens?: number;
+        };
+      };
+      if (resObj.conversation_id) task.conversationId = resObj.conversation_id;
+      if (typeof resObj.response === 'string' && resObj.response.length > task.stdout.length) {
+        task.stdout = resObj.response;
+      }
+      if (resObj.usage && typeof resObj.usage.total_tokens === 'number') {
+        task.inputTokens = Number(resObj.usage.input_tokens) || 0;
+        task.outputTokens = Number(resObj.usage.output_tokens) || 0;
+        task.thinkingTokens = Number(resObj.usage.thinking_tokens) || 0;
+        task.cacheReadTokens = Number(resObj.usage.cache_read_tokens) || 0;
+        task.totalTokens =
+          Number(resObj.usage.total_tokens) || task.inputTokens + task.outputTokens;
+        task.usageSource = 'official';
+      }
+      if (typeof resObj.duration_seconds === 'number' && resObj.duration_seconds > 0) {
+        const genSec = Math.max(
+          0.1,
+          firstTokenAt !== null ? (Date.now() - firstTokenAt) / 1000 : resObj.duration_seconds,
+        );
+        if (task.outputTokens > 0) {
+          task.tokensPerSec = Number((task.outputTokens / genSec).toFixed(1));
+        }
+      }
+    }
+  };
+
+  const handle = startProcessStream(binPath, cliArgs, {
+    cwd: targetWorkspace,
+    timeoutMs: (effectiveTimeoutSec + 20) * 1000,
+    maxOutputBytes: MAX_OUTPUT_BYTES,
+    runId: taskId,
+    onChunk: (stream, text) => {
+      if (stream === 'stdout') {
+        lineBuffer += text;
+        const lines = lineBuffer.split(/\r?\n/);
+        lineBuffer = lines.pop() ?? '';
+        for (const line of lines) {
+          processNdjsonLine(line);
+        }
+      } else {
+        task.stderr += text;
+        callbacks.onStderr?.({ taskId, text });
+      }
+    },
+  });
+
+  activeHandles.set(taskId, handle);
+
+  void handle.promise
+    .then((result) => {
+      activeHandles.delete(taskId);
+      if (lineBuffer.trim()) {
+        processNdjsonLine(lineBuffer);
+        lineBuffer = '';
+      }
+      task.durationMs = result.durationMs;
+      task.exitCode = result.exitCode;
+      task.finishedAt = new Date().toISOString();
+
+      if (task.usageSource !== 'official') {
+        task.outputTokens = estimateTokens(task.stdout + task.thinking);
+        task.totalTokens = task.inputTokens + task.outputTokens;
+      }
+
+      if (task.outputTokens > 0 && task.tokensPerSec === 0) {
+        const effectiveGenSec = Math.max(
+          0.1,
+          firstTokenAt !== null ? (Date.now() - firstTokenAt) / 1000 : result.durationMs / 1000,
+        );
+        task.tokensPerSec = Number((task.outputTokens / effectiveGenSec).toFixed(1));
+      }
+
+      if (task.status === 'cancelled') {
+        // preserve
+      } else if (result.timedOut) {
+        task.status = 'timeout';
+        task.error = `任务执行超时（>${effectiveTimeoutSec}s）`;
+      } else if (result.exitCode === 0) {
+        task.status = 'completed';
+      } else {
+        task.status = 'failed';
+        task.error = task.stderr.trim() || `agy 进程异常退出（exitCode=${result.exitCode}）`;
+      }
+
+      commitTaskUsage(task);
+      invalidateOfficialCache();
+      runtimeLogger.info(
+        'antigravity',
+        `[${taskId}] 任务结束 status=${task.status} tokens=${task.totalTokens}(${task.usageSource}) speed=${task.tokensPerSec}tok/s duration=${result.durationMs}ms`,
+      );
+      callbacks.onDone?.(task);
+    })
+    .catch((err) => {
+      activeHandles.delete(taskId);
+      task.status = 'failed';
+      task.finishedAt = new Date().toISOString();
+      task.error = err instanceof Error ? err.message : String(err);
+      commitTaskUsage(task);
+      callbacks.onDone?.(task);
+    });
+
+  return { task, handle };
+}
+
+export function cancelAntigravityTaskById(taskId: string): {
+  success: boolean;
+  taskId: string;
+  status?: AntigravityTaskStatus;
+  message?: string;
+} {
+  const id = taskId.trim();
+  const task = taskHistory.find((t) => t.id === id);
+  const handle = activeHandles.get(id);
+  if (!handle || !task) {
+    return {
+      success: false,
+      taskId: id,
+      message: '任务不存在或已结束。',
+    };
+  }
+  task.status = 'cancelled';
+  task.error = '任务已被用户手动中止';
+  const cancelled = handle.cancel('user-cancel');
+  runtimeLogger.warn('antigravity', `[${id}] 任务已被手动中止`);
+  return {
+    success: cancelled,
+    taskId: id,
+    status: task.status,
   };
 }
 
@@ -560,65 +1501,84 @@ export function registerAntigravityTools(
     server,
     {
       name: 'antigravity_status',
-      title: 'Check Antigravity CLI Status & Quota Metrics',
+      title: 'Check Antigravity CLI Status, Official Models & Quota',
       description:
-        '检查本机 Antigravity CLI (agy) 的安装路径、版本、当前模型、配额余量、Token 用量与输出速度统计。',
+        '检查本机 Antigravity CLI (agy) 的安装路径、版本、官方可用模型列表、官方余量与重置时间、AI Credits、Token 用量与输出速度统计。',
       category: 'antigravity',
       auditCategory: 'read',
-      inputSchema: {},
+      inputSchema: {
+        forceRefresh: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('是否强制刷新官方模型与额度缓存'),
+      },
     },
-    async () => {
+    async ({ forceRefresh }) => {
       try {
         const config = configStore.get();
         const binPath = resolveAgyExecutable(config.antigravity.binaryPath);
-        let installed = false;
-        let version: string | null = null;
-        let probeError: string | null = null;
+        const versionRes = await runProcess(binPath, ['--version'], {
+          timeoutMs: 5000,
+          maxOutputBytes: 4096,
+        }).catch(() => null);
 
-        try {
-          const res = await runProcess(binPath, ['--version'], {
-            timeoutMs: 5000,
-            maxOutputBytes: 4096,
-          });
-          if (res.exitCode === 0) {
-            installed = true;
-            version = (res.stdout || res.stderr).trim().split(/\r?\n/)[0] || 'unknown';
-          } else {
-            probeError = (res.stderr || res.stdout).trim() || `exit=${res.exitCode}`;
-          }
-        } catch (err) {
-          probeError = err instanceof Error ? err.message : String(err);
+        const installed = Boolean(versionRes && versionRes.exitCode === 0);
+        const versionText = installed
+          ? (versionRes!.stdout || versionRes!.stderr).trim().split(/\r?\n/)[0]
+          : null;
+
+        const [officialModels, officialQuota] = installed
+          ? await Promise.all([
+              fetchOfficialModels(binPath, forceRefresh),
+              fetchOfficialQuota(binPath, forceRefresh),
+            ])
+          : [
+              {
+                source: 'fallback' as const,
+                fetchedAt: new Date().toISOString(),
+                models: FALLBACK_MODEL_PRESETS,
+              },
+              {
+                source: 'unavailable' as const,
+                fetchedAt: new Date().toISOString(),
+                description: '',
+                groups: [],
+                credits: null,
+              },
+            ];
+
+        let activeModel = config.antigravity.activeModel || '';
+        if (
+          officialModels.models.length > 0 &&
+          (!activeModel || !officialModels.models.some((m) => m.id === activeModel))
+        ) {
+          activeModel = officialModels.models[0].id;
         }
-
-        let appInstalled = false;
-        if (process.platform === 'darwin') {
-          appInstalled = await fs
-            .access('/Applications/Antigravity.app')
-            .then(() => true)
-            .catch(() => false);
-        }
-
-        const runningTasks = taskHistory.filter((t) => t.status === 'running').length;
-        const activeModelMeta = getModelMeta(config.antigravity.activeModel);
+        const activeModelMeta = getModelMeta(activeModel);
+        const conversations = await listAntigravityConversations(15, activeModelMeta.contextWindow);
 
         return formatJsonResult({
           enabled: config.antigravity.enabled,
           installed,
-          binaryPath: installed ? binPath : null,
-          configuredBinaryPath: config.antigravity.binaryPath,
-          version,
-          appInstalled,
-          activeModel: config.antigravity.activeModel,
+          binaryPath: binPath,
+          version: versionText,
+          activeModel,
           activeModelMeta,
-          availableModels: ANTIGRAVITY_MODEL_PRESETS,
-          defaultWorkspace: config.antigravity.defaultWorkspace,
+          availableModels: officialModels.models,
+          modelsSource: officialModels.source,
+          officialQuota,
+          defaultWorkspace: config.antigravity.defaultWorkspace || config.terminal.defaultCwd,
           defaultTimeoutSec: config.antigravity.defaultTimeoutSec,
-          autoApprovePermissions: config.antigravity.autoApprovePermissions,
+          autoApprove: config.antigravity.autoApprovePermissions,
           sandbox: config.antigravity.sandbox,
-          runningTasks,
-          totalRecordedTasks: taskHistory.length,
-          probeError,
-          metrics: buildQuotaAndMetrics(configStore),
+          runningTasks: taskHistory.filter((t) => t.status === 'running').length,
+          recentTaskCount: taskHistory.length,
+          conversationCount: conversations.length,
+          quota: buildLocalTelemetry(configStore),
+          installHint: installed
+            ? null
+            : '未检测到 agy 命令。请先安装 Antigravity CLI，或在「软件配置」中填写 agy 可执行文件完整路径。',
         });
       } catch (error) {
         return formatErrorResult(error);
@@ -630,17 +1590,17 @@ export function registerAntigravityTools(
     server,
     {
       name: 'antigravity_switch_model',
-      title: 'Switch Antigravity Active Model',
-      description: '快速切换 Antigravity 协同使用的目标模型，并同步保存到配置文件。',
+      title: 'Switch Active Antigravity Model',
+      description: '快速切换 Antigravity 协同使用的官方目标模型，并同步保存到配置文件。',
       category: 'antigravity',
-      auditCategory: 'write',
+      auditCategory: 'control',
       inputSchema: {
-        model: z.string().min(1).describe('模型 ID（如 gemini-3.1-pro-high / gemini-3-flash）'),
+        model: z.string().min(1).describe('官方模型 ID，如 gemini-4-hydrogen-high'),
         saveToFile: z
           .boolean()
           .optional()
           .default(true)
-          .describe('是否持久化保存到 mcp-config.json'),
+          .describe('是否同步持久化到 mcp-config.json（默认 true）'),
       },
     },
     async ({ model, saveToFile }) => {
@@ -648,13 +1608,21 @@ export function registerAntigravityTools(
         const config = configStore.get();
         assertFeatureEnabled(config.antigravity.enabled, 'antigravity');
         const nextModel = model.trim();
-        configStore.update({ antigravity: { activeModel: nextModel } });
-        const savedPath = saveToFile ? configStore.saveToFile() : undefined;
+        configStore.update({
+          antigravity: {
+            activeModel: nextModel,
+          },
+        });
+        if (saveToFile) {
+          await configStore.saveToFile();
+        }
+        const meta = getModelMeta(nextModel);
+        runtimeLogger.info('antigravity', `模型已切换为: ${nextModel}`);
         return formatJsonResult({
-          ok: true,
+          success: true,
           activeModel: nextModel,
-          modelMeta: getModelMeta(nextModel),
-          savedPath,
+          modelMeta: meta,
+          saved: saveToFile,
         });
       } catch (error) {
         return formatErrorResult(error);
@@ -666,13 +1634,13 @@ export function registerAntigravityTools(
     server,
     {
       name: 'antigravity_list_conversations',
-      title: 'List Antigravity Conversations & Context Usage',
+      title: 'List Antigravity Conversations & Context Occupancy',
       description:
         '读取本机 Antigravity 多对话历史列表，展示每个对话的工作区、步数、估算 Token 消耗与上下文窗口占用率。',
       category: 'antigravity',
       auditCategory: 'read',
       inputSchema: {
-        limit: z.number().int().min(1).max(100).optional().default(25).describe('最大返回对话数'),
+        limit: z.number().int().min(1).max(100).optional().default(30).describe('返回会话条数上限'),
       },
     },
     async ({ limit }) => {
@@ -683,7 +1651,7 @@ export function registerAntigravityTools(
         const conversations = await listAntigravityConversations(limit, modelMeta.contextWindow);
         return formatJsonResult({
           total: conversations.length,
-          activeModel: config.antigravity.activeModel,
+          activeModel: modelMeta.id,
           contextWindow: modelMeta.contextWindow,
           conversations,
         });
@@ -701,84 +1669,121 @@ export function registerAntigravityTools(
       description:
         '一键压缩指定 Antigravity 长对话，生成高密度上下文交接摘要，并计算压缩前后 Token 释放比例。',
       category: 'antigravity',
-      auditCategory: 'exec',
+      auditCategory: 'control',
       inputSchema: {
-        conversationId: z.string().min(1).describe('要压缩的 Antigravity 对话 ID'),
-        workspace: z.string().optional().describe('工作区目录（可选）'),
-        focus: z.string().optional().describe('可选重点保留方向（如“保留 API 接口与未完成待办”）'),
+        conversationId: z.string().min(1).describe('要压缩的 Antigravity 会话 ID'),
+        useAiSummary: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('是否调用 agy 生成深度 AI 摘要（默认 false 使用极速本地结构化压缩）'),
       },
     },
-    async ({ conversationId, workspace, focus }) => {
+    async ({ conversationId, useAiSummary }) => {
       try {
         const config = configStore.get();
         assertFeatureEnabled(config.antigravity.enabled, 'antigravity');
-        const convId = conversationId.trim();
-        const modelMeta = getModelMeta(config.antigravity.activeModel);
-        const conversations = await listAntigravityConversations(50, modelMeta.contextWindow);
-        const targetConv = conversations.find((c) => c.id === convId);
-
-        const targetWorkspace = await resolveAuthorizedPath(
-          workspace ||
-            targetConv?.workspace ||
-            config.antigravity.defaultWorkspace ||
-            config.terminal.defaultCwd,
-          config,
-        );
-        const binPath = resolveAgyExecutable(config.antigravity.binaryPath);
-
-        const compactPrompt = [
-          '请将当前完整对话压缩为一份高密度、可直接衔接新会话的中文交接摘要，严格包含以下 4 个部分，不要修改任何代码文件：',
-          '1. 核心目标与已完成改动（列出关键文件路径）',
-          '2. 已确认的技术决策与约束',
-          '3. 当前状态与遗留问题',
-          '4. 下一步明确行动项',
-          focus?.trim() ? `额外重点保留：${focus.trim()}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n');
-
-        const cliArgs = buildAgyPrintArgs({
-          prompt: compactPrompt,
-          timeoutSec: 180,
-          autoApprove: true,
-          sandbox: true,
-          continueLatest: false,
-          conversationId: convId,
-          addDirs: [],
-        });
-
-        const startedMs = Date.now();
-        const res = await runProcess(binPath, cliArgs, {
-          cwd: targetWorkspace,
-          timeoutMs: 190_000,
-          maxOutputBytes: 512 * 1024,
-        });
-
-        if (res.exitCode !== 0 && !res.stdout.trim()) {
-          throw new Error(res.stderr.trim() || `对话压缩失败 (exitCode=${res.exitCode})`);
+        const conv = await readConversationContentForCompress(conversationId.trim());
+        if (!conv) {
+          return formatJsonResult({
+            success: false,
+            conversationId,
+            message: '未在本地 Antigravity 会话库中找到该对话 ID。',
+          });
         }
 
-        const summary = res.stdout.trim();
-        const afterTokens = estimateTokens(summary);
-        const beforeTokens = Math.max(
-          afterTokens,
-          targetConv?.estimatedTotalTokens ?? afterTokens * 4,
-        );
-        const savedTokens = Math.max(0, beforeTokens - afterTokens);
+        const rawText = `${conv.userBody}\n${conv.agentBody}`;
+        const originalTokens = Math.max(estimateTokens(rawText), conv.stepCount * 600);
+
+        const userLines = conv.userBody
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l.length > 2)
+          .slice(0, 8);
+        const agentLines = conv.agentBody
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l.length > 4)
+          .slice(-8);
+
+        let compressedSummary = [
+          `# 会话上下文交接摘要（已压缩）`,
+          `- 原会话 ID：\`${conversationId.trim()}\``,
+          `- 会话标题：${conv.title}`,
+          `- 工作区：\`${conv.workspace || '未指定'}\``,
+          `- 历史步数：${conv.stepCount} 步（原估算约 ${originalTokens.toLocaleString()} Tokens）`,
+          '',
+          `## 关键用户诉求`,
+          ...(userLines.length
+            ? userLines.map((l, idx) => `${idx + 1}. ${l.slice(0, 180)}`)
+            : [`1. ${conv.preview || conv.title}`]),
+          '',
+          `## 最新进展与结论`,
+          ...(agentLines.length
+            ? agentLines.map((l) => `- ${l.slice(0, 220)}`)
+            : [`- ${conv.preview || '请基于上述工作区继续推进。'}`]),
+          '',
+          `> 请基于以上精简上下文继续处理我的下一条指令。`,
+        ].join('\n');
+
+        let mode: 'local-structured' | 'ai-distilled' = 'local-structured';
+
+        if (useAiSummary) {
+          const binPath = resolveAgyExecutable(config.antigravity.binaryPath);
+          const aiPrompt = `请将以下历史对话极度精炼为不超过 300 字的结构化上下文交接摘要（包含：目标、已完成改动、关键文件路径、待办事项），直接输出 Markdown：\n\n标题：${conv.title}\n工作区：${conv.workspace}\n内容片段：\n${rawText.slice(0, 8000)}`;
+          const args = buildAgyPrintArgs({
+            prompt: aiPrompt,
+            timeoutSec: 60,
+            model: config.antigravity.activeModel || undefined,
+            outputFormat: 'json',
+            autoApprove: false,
+            sandbox: true,
+            continueLatest: false,
+            addDirs: [],
+          });
+          const aiRes = await runProcess(binPath, args, {
+            cwd:
+              conv.workspace && fsSync.existsSync(conv.workspace)
+                ? conv.workspace
+                : config.terminal.defaultCwd,
+            timeoutMs: 65_000,
+            maxOutputBytes: 256 * 1024,
+          }).catch(() => null);
+
+          if (aiRes && aiRes.exitCode === 0) {
+            const parsed = extractFirstJsonObject(aiRes.stdout);
+            const respText =
+              typeof parsed?.response === 'string' && parsed.response.trim()
+                ? parsed.response.trim()
+                : aiRes.stdout.trim();
+            if (respText) {
+              compressedSummary = respText;
+              mode = 'ai-distilled';
+            }
+          }
+        }
+
+        const compressedTokens = estimateTokens(compressedSummary);
+        const savedTokens = Math.max(0, originalTokens - compressedTokens);
         const savedPercent =
-          beforeTokens > 0 ? Number(((savedTokens / beforeTokens) * 100).toFixed(1)) : 0;
+          originalTokens > 0 ? Number(((savedTokens / originalTokens) * 100).toFixed(1)) : 0;
+
+        runtimeLogger.info(
+          'antigravity',
+          `压缩会话 ${conversationId.slice(0, 8)}: ${originalTokens} -> ${compressedTokens} tokens (释放 ${savedPercent}%)`,
+        );
 
         return formatJsonResult({
-          ok: true,
-          conversationId: convId,
-          title: targetConv?.title || convId,
-          workspace: targetWorkspace,
-          durationMs: Date.now() - startedMs,
-          beforeTokens,
-          afterTokens,
+          success: true,
+          conversationId: conversationId.trim(),
+          title: conv.title,
+          workspace: conv.workspace,
+          mode,
+          originalTokens,
+          compressedTokens,
           savedTokens,
           savedPercent,
-          summary,
+          compressedSummary,
         });
       } catch (error) {
         return formatErrorResult(error);
@@ -790,230 +1795,124 @@ export function registerAntigravityTools(
     server,
     {
       name: 'antigravity_run_task',
-      title: 'Dispatch Code Task to Antigravity',
+      title: 'Run Coding Task via Antigravity CLI',
       description:
-        '指挥本机 Antigravity 内的 AI 模型执行编码、重构、调试或命令任务（使用 agy --print=<prompt> 非交互模式，支持多对话恢复、同步/异步执行与 Token 速度统计）。',
+        '指挥本机 Antigravity 内的 AI 模型执行编码、重构、调试或命令任务（使用 agy --output-format stream-json --print=<prompt> 非交互模式，支持官方模型切换、多对话恢复、同步/异步执行与官方精确 Token 统计）。',
       category: 'antigravity',
       auditCategory: 'exec',
       inputSchema: {
-        prompt: z.string().min(1).describe('发送给 Antigravity 模型的完整任务指令'),
+        prompt: z.string().min(1).describe('下发给 Antigravity 模型的完整任务指令'),
         workspace: z
           .string()
           .optional()
-          .describe('目标项目工作目录（留空使用 antigravity.defaultWorkspace）'),
+          .describe(
+            '任务执行的目标项目工作区目录（须在允许目录白名单内，默认使用配置的默认工作区）',
+          ),
         addDirs: z
           .array(z.string())
           .optional()
-          .describe('附加工作区目录列表（对应 agy --add-dir）'),
+          .default([])
+          .describe('可选额外加入上下文的目录列表（对应 agy --add-dir）'),
+        model: z.string().optional().describe('可选指定官方模型 ID（不传则使用当前激活模型）'),
+        effort: z
+          .enum(['low', 'medium', 'high', 'xhigh', 'max'])
+          .optional()
+          .describe('可选推理强度（low|medium|high|xhigh|max）'),
+        mode: z
+          .enum(['accept-edits', 'auto', 'plan'])
+          .optional()
+          .describe('可选执行模式（accept-edits|auto|plan）'),
         continueLatest: z
           .boolean()
           .optional()
           .default(false)
-          .describe('是否延续 Antigravity 最近一次会话（--continue）'),
+          .describe('是否续接该工作区最近一次 Antigravity 对话（对应 --continue）'),
         conversationId: z
           .string()
           .optional()
-          .describe('可选指定要恢复或链接的 Antigravity 会话 ID（--conversation）'),
+          .describe('可选指定历史对话 ID 以恢复上下文（对应 --conversation）'),
         autoApprove: z
           .boolean()
           .optional()
-          .describe('是否自动批准工具权限（--dangerously-skip-permissions），留空按服务端配置'),
-        sandbox: z.boolean().optional().describe('是否在终端受限沙箱模式运行（--sandbox）'),
+          .describe('是否自动放行工具权限请求（对应 --dangerously-skip-permissions）'),
+        sandbox: z.boolean().optional().describe('是否在受限沙盒模式下运行（对应 --sandbox）'),
         timeoutSec: z
           .number()
           .int()
-          .min(15)
+          .min(10)
           .max(1800)
           .optional()
-          .describe('任务超时时间（秒，默认读取服务端配置 300 秒）'),
-        async: z
+          .describe('超时时间（秒），范围 10~1800，默认读取配置'),
+        background: z
           .boolean()
           .optional()
           .default(false)
-          .describe('为 true 时立即返回 taskId 在后台执行，适合耗时较长的重构任务'),
+          .describe('是否立即异步返回 taskId 并在后台运行（适合长耗时任务）'),
       },
     },
     async ({
       prompt,
       workspace,
       addDirs,
+      model,
+      effort,
+      mode,
       continueLatest,
       conversationId,
       autoApprove,
       sandbox,
       timeoutSec,
-      async: runAsync,
+      background,
     }) => {
       try {
-        const config = configStore.get();
-        assertFeatureEnabled(config.antigravity.enabled, 'antigravity');
-
-        const targetWorkspace = await resolveAuthorizedPath(
-          workspace || config.antigravity.defaultWorkspace || config.terminal.defaultCwd,
-          config,
-        );
-        const resolvedAddDirs = addDirs?.length
-          ? await Promise.all(addDirs.map((d) => resolveAuthorizedPath(d, config)))
-          : [];
-
-        const binPath = resolveAgyExecutable(config.antigravity.binaryPath);
-        const effectiveAutoApprove = autoApprove ?? config.antigravity.autoApprovePermissions;
-        const effectiveSandbox = sandbox ?? config.antigravity.sandbox;
-        const effectiveTimeoutSec = Math.min(
-          Math.max(timeoutSec ?? config.antigravity.defaultTimeoutSec, 15),
-          1800,
-        );
-
-        const cliArgs = buildAgyPrintArgs({
+        const { task, handle } = await startAntigravityTaskStream(configStore, {
           prompt,
-          timeoutSec: effectiveTimeoutSec,
-          autoApprove: effectiveAutoApprove,
-          sandbox: effectiveSandbox,
-          continueLatest: Boolean(continueLatest),
+          workspace,
+          addDirs,
+          model,
+          effort,
+          mode,
+          continueLatest,
           conversationId,
-          addDirs: resolvedAddDirs,
+          autoApprove,
+          sandbox,
+          timeoutSec,
         });
 
-        const taskId = `agy_${randomUUID().slice(0, 12)}`;
-        const startedMs = Date.now();
-        const startedAt = new Date(startedMs).toISOString();
-        const inputTokens = estimateTokens(prompt);
-        let firstOutputMs: number | null = null;
-
-        const task: AntigravityTaskRecord = {
-          id: taskId,
-          prompt,
-          workspace: targetWorkspace,
-          addDirs: resolvedAddDirs,
-          continueLatest: Boolean(continueLatest),
-          conversationId: conversationId?.trim() || undefined,
-          model: config.antigravity.activeModel,
-          autoApprove: effectiveAutoApprove,
-          sandbox: effectiveSandbox,
-          status: 'running',
-          startedAt,
-          durationMs: 0,
-          exitCode: null,
-          stdout: '',
-          stderr: '',
-          inputTokens,
-          outputTokens: 0,
-          totalTokens: inputTokens,
-          ttftMs: null,
-          tokensPerSec: 0,
-        };
-        recordTask(task);
-
-        const recalcTokenSpeed = (nowMs: number) => {
-          task.outputTokens = estimateTokens(task.stdout);
-          task.totalTokens = task.inputTokens + task.outputTokens;
-          if (task.outputTokens > 0 && firstOutputMs !== null) {
-            const genSec = Math.max(0.15, (nowMs - firstOutputMs) / 1000);
-            task.tokensPerSec = Number((task.outputTokens / genSec).toFixed(1));
-          }
-        };
-
-        runtimeLogger.info(
-          'antigravity',
-          `[${taskId}] 派发任务 (cwd=${targetWorkspace}, model=${task.model}, async=${Boolean(runAsync)}): ${prompt.slice(0, 120)}`,
-        );
-
-        const handle = startProcessStream(binPath, cliArgs, {
-          cwd: targetWorkspace,
-          timeoutMs: (effectiveTimeoutSec + 10) * 1000,
-          maxOutputBytes: MAX_OUTPUT_BYTES,
-          runId: taskId,
-          onChunk: (stream, text) => {
-            if (stream === 'stdout') {
-              const now = Date.now();
-              if (firstOutputMs === null && text.trim().length > 0) {
-                firstOutputMs = now;
-                task.ttftMs = now - startedMs;
-              }
-              task.stdout += text;
-              recalcTokenSpeed(now);
-            } else {
-              task.stderr += text;
-            }
-          },
-        });
-        activeHandles.set(taskId, handle);
-
-        const finalizePromise = handle.promise
-          .then((res) => {
-            const endMs = Date.now();
-            task.exitCode = res.exitCode;
-            task.durationMs = res.durationMs;
-            task.finishedAt = new Date(endMs).toISOString();
-            if (!task.stdout && res.stdout) task.stdout = res.stdout;
-            if (!task.stderr && res.stderr) task.stderr = res.stderr;
-            if (firstOutputMs === null && task.stdout.trim().length > 0) {
-              firstOutputMs = startedMs;
-              task.ttftMs = res.durationMs;
-            }
-            recalcTokenSpeed(endMs);
-
-            if (task.status === 'cancelled') {
-              // preserve cancelled state
-            } else if (res.timedOut) {
-              task.status = 'timeout';
-              task.error = `Antigravity 任务超时 (${effectiveTimeoutSec}s)`;
-            } else if (res.exitCode === 0) {
-              task.status = 'completed';
-            } else {
-              task.status = 'failed';
-              task.error = res.stderr.trim() || `agy 进程异常退出 (exitCode=${res.exitCode})`;
-            }
-            commitTaskUsage(task);
-            runtimeLogger.info(
-              'antigravity',
-              `[${taskId}] 结束 status=${task.status} tokens=${task.totalTokens} speed=${task.tokensPerSec}tok/s duration=${res.durationMs}ms`,
-            );
-          })
-          .catch((err) => {
-            task.finishedAt = new Date().toISOString();
-            task.durationMs = Date.now() - startedMs;
-            if (task.status !== 'cancelled') {
-              task.status = 'failed';
-              task.error = err instanceof Error ? err.message : String(err);
-            }
-            commitTaskUsage(task);
-            runtimeLogger.error('antigravity', `[${taskId}] 执行异常: ${task.error ?? 'unknown'}`);
-          })
-          .finally(() => {
-            activeHandles.delete(taskId);
-          });
-
-        if (runAsync) {
+        if (background) {
           return formatJsonResult({
             taskId: task.id,
-            status: task.status,
-            model: task.model,
+            status: 'running',
+            background: true,
             workspace: task.workspace,
+            model: task.model,
             startedAt: task.startedAt,
-            inputTokens: task.inputTokens,
             message:
-              '任务已在后台派发给 Antigravity，请使用 antigravity_get_task 轮询进度、Token 用量与完整输出。',
+              '任务已在后台启动，请使用 antigravity_get_task 查询实时进度、Token 用量与输出。',
           });
         }
 
-        await finalizePromise;
-
+        await handle.promise;
         return formatJsonResult({
           taskId: task.id,
           status: task.status,
-          model: task.model,
+          conversationId: task.conversationId ?? null,
           workspace: task.workspace,
-          durationMs: task.durationMs,
+          model: task.model,
           exitCode: task.exitCode,
+          durationMs: task.durationMs,
           inputTokens: task.inputTokens,
           outputTokens: task.outputTokens,
+          thinkingTokens: task.thinkingTokens,
+          cacheReadTokens: task.cacheReadTokens,
           totalTokens: task.totalTokens,
+          usageSource: task.usageSource,
           ttftMs: task.ttftMs,
           tokensPerSec: task.tokensPerSec,
-          output: task.stdout,
+          stdout: task.stdout,
+          thinking: task.thinking || undefined,
           stderr: task.stderr || undefined,
-          error: task.error ?? undefined,
+          error: task.error ?? null,
         });
       } catch (error) {
         return formatErrorResult(error);
@@ -1026,25 +1925,38 @@ export function registerAntigravityTools(
     {
       name: 'antigravity_get_task',
       title: 'Get Antigravity Task Status & Output',
-      description: '查询指定 Antigravity 任务的实时状态、Token 用量、输出速度与完整输出内容。',
+      description: '查询指定 Antigravity 任务的实时状态、官方 Token 用量、输出速度与完整输出内容。',
       category: 'antigravity',
       auditCategory: 'read',
       inputSchema: {
-        taskId: z.string().min(1).describe('由 antigravity_run_task 返回的任务 ID'),
+        taskId: z.string().min(1).describe('antigravity_run_task 返回的任务 ID'),
+        tailChars: z
+          .number()
+          .int()
+          .min(200)
+          .max(200_000)
+          .optional()
+          .default(30_000)
+          .describe('返回 stdout 末尾的最大字符数，默认 30000'),
       },
     },
-    async ({ taskId }) => {
+    async ({ taskId, tailChars }) => {
       try {
         const config = configStore.get();
         assertFeatureEnabled(config.antigravity.enabled, 'antigravity');
         const task = taskHistory.find((t) => t.id === taskId.trim());
         if (!task) {
-          throw new Error(`Antigravity task "${taskId}" not found.`);
+          throw new Error(`未找到 Antigravity 任务: ${taskId}`);
         }
+        const out = task.stdout.length > tailChars ? task.stdout.slice(-tailChars) : task.stdout;
         return formatJsonResult({
-          ...task,
-          durationMs:
-            task.status === 'running' ? Date.now() - Date.parse(task.startedAt) : task.durationMs,
+          ...summarizeTask(task),
+          promptFull: task.prompt,
+          stdout: out,
+          thinking: task.thinking || '',
+          stdoutTruncated: task.stdout.length > tailChars,
+          stderr: task.stderr,
+          steps: task.steps,
         });
       } catch (error) {
         return formatErrorResult(error);
@@ -1097,25 +2009,7 @@ export function registerAntigravityTools(
       try {
         const config = configStore.get();
         assertFeatureEnabled(config.antigravity.enabled, 'antigravity');
-        const id = taskId.trim();
-        const task = taskHistory.find((t) => t.id === id);
-        const handle = activeHandles.get(id);
-        if (!handle || !task) {
-          return formatJsonResult({
-            success: false,
-            taskId: id,
-            message: '任务不存在或已结束。',
-          });
-        }
-        task.status = 'cancelled';
-        task.error = '任务已被用户手动中止';
-        const cancelled = handle.cancel('user-cancel');
-        runtimeLogger.warn('antigravity', `[${id}] 任务已被手动中止`);
-        return formatJsonResult({
-          success: cancelled,
-          taskId: id,
-          status: task.status,
-        });
+        return formatJsonResult(cancelAntigravityTaskById(taskId));
       } catch (error) {
         return formatErrorResult(error);
       }

@@ -148,3 +148,258 @@ dialog::backdrop {
 .bg-slate-950 *::-webkit-scrollbar-thumb:hover {
   background-color: rgb(148 163 184 / 0.72);
 }
+
+/* ============================================================================
+ * Obsidian Prism Inspired Optical UI System (for Antigravity Studio)
+ * Palettes: obsidian (#09090B/#0E0E11), charcoal (#10100F/#141413),
+ *           crystal (#E8EEF6/#F4F7FB), alabaster (#EBE6DC/#F6F4EE)
+ * ============================================================================ */
+.prism-studio {
+  --prism-sidebar: #09090b;
+  --prism-canvas: #0e0e11;
+  --prism-surface: #141419;
+  --prism-surface-2: #1a1a22;
+  --prism-border: rgba(255, 255, 255, 0.08);
+  --prism-border-strong: rgba(255, 255, 255, 0.14);
+  --prism-text: #f4f4f6;
+  --prism-text-muted: #9ca3af;
+  --prism-text-dim: #71717a;
+  --prism-accent: #6366f1;
+  --prism-accent-soft: rgba(99, 102, 241, 0.16);
+  --prism-glow: radial-gradient(60% 120px at 50% 0%, rgba(99, 102, 241, 0.16), transparent 72%);
+  --prism-code-bg: #0a0a0e;
+  --prism-code-header: #121218;
+  --prism-bubble-user: linear-gradient(180deg, rgba(99, 102, 241, 0.2), rgba(79, 70, 229, 0.12));
+  --prism-keycap-bg: rgba(255, 255, 255, 0.06);
+  --prism-shadow: 0 12px 36px rgba(0, 0, 0, 0.42);
+}
+
+.prism-studio[data-prism-theme='charcoal'] {
+  --prism-sidebar: #10100f;
+  --prism-canvas: #141413;
+  --prism-surface: #1b1b19;
+  --prism-surface-2: #22221f;
+  --prism-border: rgba(255, 248, 235, 0.09);
+  --prism-border-strong: rgba(255, 248, 235, 0.16);
+  --prism-text: #f5f3ef;
+  --prism-text-muted: #a8a29e;
+  --prism-text-dim: #78716c;
+  --prism-accent: #f59e0b;
+  --prism-accent-soft: rgba(245, 158, 11, 0.16);
+  --prism-glow: radial-gradient(60% 120px at 50% 0%, rgba(245, 158, 11, 0.14), transparent 72%);
+  --prism-code-bg: #0d0d0c;
+  --prism-code-header: #171715;
+  --prism-bubble-user: linear-gradient(180deg, rgba(245, 158, 11, 0.18), rgba(217, 119, 6, 0.1));
+}
+
+.prism-studio[data-prism-theme='crystal'] {
+  --prism-sidebar: #e8eef6;
+  --prism-canvas: #f4f7fb;
+  --prism-surface: #ffffff;
+  --prism-surface-2: #eef3f9;
+  --prism-border: rgba(15, 23, 42, 0.09);
+  --prism-border-strong: rgba(15, 23, 42, 0.16);
+  --prism-text: #0f172a;
+  --prism-text-muted: #475569;
+  --prism-text-dim: #64748b;
+  --prism-accent: #4f46e5;
+  --prism-accent-soft: rgba(79, 70, 229, 0.1);
+  --prism-glow: radial-gradient(60% 120px at 50% 0%, rgba(79, 70, 229, 0.1), transparent 72%);
+  --prism-code-bg: #0f172a;
+  --prism-code-header: #1e293b;
+  --prism-bubble-user: linear-gradient(180deg, rgba(79, 70, 229, 0.11), rgba(99, 102, 241, 0.06));
+  --prism-keycap-bg: rgba(15, 23, 42, 0.06);
+  --prism-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+}
+
+.prism-studio[data-prism-theme='alabaster'] {
+  --prism-sidebar: #ebe6dc;
+  --prism-canvas: #f6f4ee;
+  --prism-surface: #fcfbf7;
+  --prism-surface-2: #f0ece2;
+  --prism-border: rgba(41, 37, 36, 0.1);
+  --prism-border-strong: rgba(41, 37, 36, 0.18);
+  --prism-text: #1c1917;
+  --prism-text-muted: #57534e;
+  --prism-text-dim: #78716c;
+  --prism-accent: #b45309;
+  --prism-accent-soft: rgba(180, 83, 9, 0.11);
+  --prism-glow: radial-gradient(60% 120px at 50% 0%, rgba(180, 83, 9, 0.09), transparent 72%);
+  --prism-code-bg: #1c1917;
+  --prism-code-header: #292524;
+  --prism-bubble-user: linear-gradient(180deg, rgba(180, 83, 9, 0.11), rgba(217, 119, 6, 0.05));
+  --prism-keycap-bg: rgba(41, 37, 36, 0.07);
+  --prism-shadow: 0 10px 30px rgba(41, 37, 36, 0.06);
+}
+
+.prism-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--prism-keycap-bg);
+  border: 1px solid var(--prism-border-strong);
+  color: var(--prism-text-muted);
+  box-shadow: inset 0 -1px 0 var(--prism-border);
+}
+
+@keyframes prism-caret-blink {
+  0%,
+  48% {
+    opacity: 1;
+  }
+  52%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+.prism-stream-caret {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  border-radius: 2px;
+  background: var(--prism-accent);
+  animation: prism-caret-blink 0.9s ease-in-out infinite;
+}
+
+/* Markdown prose typography tailored for Obsidian Prism */
+.prism-prose {
+  font-size: 13.5px;
+  line-height: 1.72;
+  color: var(--prism-text);
+  word-break: break-word;
+}
+
+.prism-prose > :first-child {
+  margin-top: 0;
+}
+
+.prism-prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prism-prose p {
+  margin: 0.6em 0;
+}
+
+.prism-prose h1,
+.prism-prose h2,
+.prism-prose h3,
+.prism-prose h4 {
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--prism-text);
+  margin: 1.1em 0 0.45em;
+  letter-spacing: -0.01em;
+}
+
+.prism-prose h1 {
+  font-size: 1.35em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--prism-border);
+}
+
+.prism-prose h2 {
+  font-size: 1.18em;
+  padding-bottom: 0.22em;
+  border-bottom: 1px solid var(--prism-border);
+}
+
+.prism-prose h3 {
+  font-size: 1.05em;
+}
+
+.prism-prose ul,
+.prism-prose ol {
+  margin: 0.55em 0;
+  padding-left: 1.5em;
+}
+
+.prism-prose ul {
+  list-style-type: disc;
+}
+
+.prism-prose ol {
+  list-style-type: decimal;
+}
+
+.prism-prose li {
+  margin: 0.25em 0;
+}
+
+.prism-prose li > input[type='checkbox'] {
+  margin-right: 0.45em;
+  accent-color: var(--prism-accent);
+}
+
+.prism-prose blockquote {
+  margin: 0.75em 0;
+  padding: 0.55em 0.95em;
+  border-left: 3px solid var(--prism-accent);
+  background: var(--prism-accent-soft);
+  border-radius: 0 8px 8px 0;
+  color: var(--prism-text-muted);
+}
+
+.prism-prose a {
+  color: var(--prism-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.prism-prose hr {
+  border: 0;
+  border-top: 1px solid var(--prism-border);
+  margin: 1em 0;
+}
+
+.prism-prose code:not(pre code) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.86em;
+  padding: 0.14em 0.42em;
+  border-radius: 5px;
+  background: var(--prism-surface-2);
+  border: 1px solid var(--prism-border);
+  color: var(--prism-text);
+}
+
+.prism-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.85em 0;
+  font-size: 12.5px;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--prism-border);
+}
+
+.prism-prose th,
+.prism-prose td {
+  padding: 0.52em 0.78em;
+  border: 1px solid var(--prism-border);
+  text-align: left;
+}
+
+.prism-prose th {
+  background: var(--prism-surface-2);
+  font-weight: 600;
+  color: var(--prism-text);
+}
+
+.prism-prose tr:nth-child(even) td {
+  background: rgba(127, 127, 127, 0.04);
+}
+
+.prism-mermaid-svg svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}

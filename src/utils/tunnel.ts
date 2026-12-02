@@ -42,11 +42,20 @@ export class TunnelManager {
     }
     if (trimmed.includes('Registered tunnel connection')) {
       this.connected = true;
+      this.lastError = null;
+    } else if (
+      trimmed.includes('Lost connection with the edge') ||
+      trimmed.includes('Connection terminated')
+    ) {
+      this.connected = false;
     }
     if (trimmed.includes('status 429')) {
       this.lastError =
         'Cloudflare 临时域名请求过于频繁 (HTTP 429)，请等待 1-2 分钟后重试或改用 Zero Trust 固定隧道 Token。';
-    } else if (/provision.*failed|ERR\s+failed|dial tcp|i\/o timeout/i.test(trimmed)) {
+    } else if (
+      /provision.*failed|dial tcp|i\/o timeout/i.test(trimmed) ||
+      (/ERR\s+failed/i.test(trimmed) && !/context canceled/i.test(trimmed))
+    ) {
       this.lastError = trimmed;
     }
   }

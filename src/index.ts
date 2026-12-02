@@ -14,6 +14,11 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { ConfigStore, loadConfig, type ConfigPatch, type McpConfig } from './config.js';
 import { createMcpServerBundle } from './server.js';
+import {
+  cancelAntigravityTaskById,
+  getOfficialAntigravitySnapshot,
+  startAntigravityTaskStream,
+} from './tools/antigravity.js';
 import { AuditLogger, type AuditCategory } from './utils/audit.js';
 import {
   getDaemonStatus,
@@ -1457,6 +1462,175 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             runtimeLogger.warn('terminal', `[${runId.slice(0, 8)}] 收到用户中止信号`);
           }
           sendJson(res, 200, { ok: true, killed, runId });
+          return;
+        }
+
+        // Antigravity official models & quota snapshot + real-time SSE streaming execution
+        if (req.method === 'GET' && url.pathname === '/api/antigravity/official') {
+          try {
+            const refresh = url.searchParams.get('refresh') === '1';
+            const snapshot = await getOfficialAntigravitySnapshot(configStore, refresh);
+            sendJson(res, 200, { ok: true, ...snapshot });
+          } catch (err) {
+            sendJson(res, 500, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/antigravity/cancel') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as { taskId?: string };
+            const taskId = typeof body.taskId === 'string' ? body.taskId.trim() : '';
+            if (!taskId) {
+              sendJson(res, 400, { ok: false, error: 'taskId 不能为空' });
+              return;
+            }
+            const result = cancelAntigravityTaskById(taskId);
+            sendJson(res, 200, { ok: true, ...result });
+          } catch (err) {
+            sendJson(res, 500, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/antigravity/stream') {
+          let body: {
+            prompt?: string;
+            workspace?: string;
+            addDirs?: string[];
+            model?: string;
+            effort?: string;
+            mode?: string;
+            continueLatest?: boolean;
+            conversationId?: string;
+            autoApprove?: boolean;
+            sandbox?: boolean;
+            timeoutSec?: number;
+          } = {};
+          try {
+            body = ((await readJsonBody(req)) ?? {}) as typeof body;
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+            return;
+          }
+
+          const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+          if (!prompt) {
+            sendJson(res, 400, { ok: false, error: 'prompt 不能为空' });
+            return;
+          }
+
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+          });
+
+          let clientClosed = false;
+          const heartbeat = setInterval(() => {
+            if (!res.writableEnded && !res.destroyed) {
+              res.write(': keepalive\n\n');
+            }
+          }, 15000);
+
+          let activeTaskId = '';
+          req.on('close', () => {
+            clientClosed = true;
+            clearInterval(heartbeat);
+            if (activeTaskId) {
+              cancelAntigravityTaskById(activeTaskId);
+            }
+          });
+
+          try {
+            const { task, handle } = await startAntigravityTaskStream(
+              configStore,
+              {
+                prompt,
+                workspace: body.workspace,
+                addDirs: Array.isArray(body.addDirs) ? body.addDirs : [],
+                model: body.model,
+                effort: body.effort,
+                mode: body.mode,
+                continueLatest: Boolean(body.continueLatest),
+                conversationId: body.conversationId,
+                autoApprove: body.autoApprove,
+                sandbox: body.sandbox,
+                timeoutSec: body.timeoutSec,
+              },
+              {
+                onStart: (payload) => {
+                  activeTaskId = payload.taskId;
+                  if (!clientClosed && !res.writableEnded) {
+                    writeSseEvent(res, 'start', payload);
+                  }
+                },
+                onInit: (payload) => {
+                  if (!clientClosed && !res.writableEnded) {
+                    writeSseEvent(res, 'init', payload);
+                  }
+                },
+                onDelta: (payload) => {
+                  if (!clientClosed && !res.writableEnded) {
+                    writeSseEvent(res, 'delta', payload);
+                  }
+                },
+                onStderr: (payload) => {
+                  if (!clientClosed && !res.writableEnded) {
+                    writeSseEvent(res, 'stderr', payload);
+                  }
+                },
+              },
+            );
+
+            await handle.promise;
+            activeTaskId = '';
+            clearInterval(heartbeat);
+            if (!clientClosed && !res.writableEnded) {
+              writeSseEvent(res, 'done', {
+                taskId: task.id,
+                status: task.status,
+                conversationId: task.conversationId ?? null,
+                model: task.model,
+                response: task.stdout,
+                thinking: task.thinking,
+                stderr: task.stderr,
+                error: task.error ?? null,
+                exitCode: task.exitCode,
+                durationMs: task.durationMs,
+                ttftMs: task.ttftMs,
+                tokensPerSec: task.tokensPerSec,
+                usageSource: task.usageSource,
+                usage: {
+                  inputTokens: task.inputTokens,
+                  outputTokens: task.outputTokens,
+                  thinkingTokens: task.thinkingTokens,
+                  cacheReadTokens: task.cacheReadTokens,
+                  totalTokens: task.totalTokens,
+                },
+                steps: task.steps,
+              });
+              res.end();
+            }
+          } catch (err) {
+            activeTaskId = '';
+            clearInterval(heartbeat);
+            if (!clientClosed && !res.writableEnded) {
+              writeSseEvent(res, 'error', {
+                message: err instanceof Error ? err.message : String(err),
+              });
+              res.end();
+            }
+          }
           return;
         }
 

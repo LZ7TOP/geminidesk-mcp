@@ -678,7 +678,8 @@ function buildShim(redactMap, theme, mockMap, logSnapshot, terminalDemo) {
       (acc, [a, b]) => acc.replace(new RegExp('"port"\\s*:\\s*' + a + '\\b', 'g'), '"port":' + b),
       text,
     );
-  const sseFrame = (event, data) => 'event: ' + event + '\n\ndata: ' + JSON.stringify(data) + '\n\n';
+  // SSE 帧：event 与 data 行之间只隔一个换行，帧尾以空行（两个换行）结束
+  const sseFrame = (event, data) => 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
 
   // 演示数据：工具名映射到 /api/tools/<name>（替换 data）；以 / 开头的 key 直接匹配路径（替换整个响应）
   const resolveMock = (url) => {
