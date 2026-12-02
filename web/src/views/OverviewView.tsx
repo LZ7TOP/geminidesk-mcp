@@ -36,6 +36,7 @@ import type {
 import {
   AuditDetailModal,
   Badge,
+  BrandLogo,
   btnDanger,
   btnGhost,
   btnPrimary,
@@ -530,6 +531,36 @@ export function OverviewView({
           )}
         </Card>
       </div>
+
+      {/* Project Intro Card */}
+      <Card className="p-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex items-start gap-3 min-w-0">
+          <BrandLogo className="h-10 w-10 shrink-0 drop-shadow-xs" />
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Local System MCP
+              </h3>
+              <Badge tone="info">v1.2.0</Badge>
+              <Badge tone="ok">{toolCount} 个 MCP 工具</Badge>
+              <Badge tone="neutral">macOS / Windows / Linux</Badge>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              面向 AI Agent 与本地/云端客户端的高性能系统管理 MCP 服务端，原生支持 stdio、Streamable
+              HTTP (/mcp) 与 Legacy SSE (/sse)
+              三协议，提供代码行号检索编辑、流式终端、系统服务与端口、Git、MySQL、软件预设、公网隧道与操作审计。
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" onClick={() => onJumpView('config')} className={btnSecondary}>
+            <span>软件配置</span>
+          </button>
+          <button type="button" onClick={() => onJumpView('settings')} className={btnGhost}>
+            <span>接入指南</span>
+          </button>
+        </div>
+      </Card>
 
       <AuditDetailModal
         entry={selectedAudit}

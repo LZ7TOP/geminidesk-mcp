@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronRight,
   Command,
   FileText,
   FolderOpen,
+  Home,
   KeyRound,
   LayoutDashboard,
   Loader2,
@@ -38,6 +40,7 @@ import type {
 } from './types';
 import {
   Badge,
+  BrandLogo,
   btnDanger,
   btnGhost,
   btnPrimary,
@@ -58,15 +61,16 @@ import { SettingsView } from './views/SettingsView';
 const NAV_ITEMS: Array<{
   key: ViewKey;
   label: string;
+  group: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { key: 'overview', label: '总览与一键总控', icon: LayoutDashboard },
-  { key: 'files', label: '文件与代码', icon: FolderOpen },
-  { key: 'terminal', label: '流式终端', icon: Terminal },
-  { key: 'ops', label: '运维与数据库', icon: Server },
-  { key: 'logs', label: '日志与审计', icon: FileText },
-  { key: 'config', label: '软件与环境配置', icon: SlidersHorizontal },
-  { key: 'settings', label: '接入与设置', icon: Settings },
+  { key: 'overview', label: '系统总览', group: '工作台', icon: LayoutDashboard },
+  { key: 'files', label: '文件管理', group: '工作台', icon: FolderOpen },
+  { key: 'terminal', label: '流式终端', group: '工作台', icon: Terminal },
+  { key: 'ops', label: '运维服务', group: '运维工具', icon: Server },
+  { key: 'logs', label: '日志审计', group: '运维工具', icon: FileText },
+  { key: 'config', label: '软件配置', group: '系统配置', icon: SlidersHorizontal },
+  { key: 'settings', label: '接入设置', group: '系统配置', icon: Settings },
 ];
 
 type ThemeMode = 'auto' | 'light' | 'dark';
@@ -325,9 +329,7 @@ export function App() {
         }`}
       >
         <div className="flex items-center gap-3 px-4 py-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-            <Terminal className="h-4 w-4" />
-          </div>
+          <BrandLogo className="h-9 w-9 shrink-0 drop-shadow-xs" />
           {!sidebarCollapsed && (
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
@@ -413,13 +415,37 @@ export function App() {
             >
               <Menu className="h-4 w-4" />
             </button>
+            <nav aria-label="页面面包屑" className="flex items-center gap-1.5 min-w-0 text-xs">
+              <button
+                type="button"
+                onClick={() => setView('overview')}
+                className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+              >
+                <Home className="h-3.5 w-3.5 text-indigo-500" />
+                <span className="hidden sm:inline font-medium">控制台</span>
+              </button>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" />
+              <span className="hidden md:inline text-slate-400 dark:text-slate-500 shrink-0">
+                {currentNav.group}
+              </span>
+              <ChevronRight className="hidden md:inline h-3.5 w-3.5 shrink-0 text-slate-300 dark:text-slate-600" />
+              <h1 className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                {currentNav.label}
+              </h1>
+            </nav>
             <span
-              className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-rose-500'}`}
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${
+                online
+                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+              }`}
               title={online ? '服务在线' : '连接断开'}
-            />
-            <h1 className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-              {currentNav.label}
-            </h1>
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-500' : 'bg-rose-500'}`}
+              />
+              <span className="hidden sm:inline">{online ? '在线' : '离线'}</span>
+            </span>
           </div>
 
           <div className="flex items-center gap-2">

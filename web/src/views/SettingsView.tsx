@@ -34,6 +34,16 @@ import {
 
 type SettingsTab = 'cloud' | 'policy' | 'tools';
 
+const TOOL_CATEGORY_LABELS: Record<ToolDescriptor['category'], string> = {
+  filesystem: '文件',
+  terminal: '终端',
+  services: '服务',
+  git: 'Git',
+  mysql: 'MySQL',
+  apps: '软件',
+  system: '系统',
+};
+
 export function SettingsView({
   config,
   tools,
@@ -505,15 +515,15 @@ export function SettingsView({
                     setToolArgsJson('{}');
                   }}
                   searchable
-                  searchPlaceholder="搜索工具名、分类或说明..."
+                  searchPlaceholder="搜索工具名、分类或中文说明..."
                   ariaLabel="选择调试工具"
                   className="w-full"
                   menuClassName="w-full max-w-[440px]"
                   options={tools.map((t) => ({
                     value: t.name,
                     label: t.name,
-                    badge: t.category,
-                    description: t.title,
+                    badge: TOOL_CATEGORY_LABELS[t.category] || t.category,
+                    description: t.description,
                   }))}
                 />
               </div>
