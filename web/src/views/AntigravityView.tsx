@@ -36,7 +36,6 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
-import { Select } from '../components/Select';
 import { apiFetch, callTool, consumeSseStream } from '../lib/api';
 import type { SanitizedConfig } from '../types';
 
@@ -666,6 +665,7 @@ export function AntigravityView({
   const [showWorkspaceBar, setShowWorkspaceBar] = useState(false);
 
   // Popovers & Modals
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [vialPopoverOpen, setVialPopoverOpen] = useState(false);
   const [compressingId, setCompressingId] = useState<string | null>(null);
   const [compressResult, setCompressResult] = useState<CompressResult | null>(null);
@@ -1199,14 +1199,58 @@ export function AntigravityView({
     return { used, cw, pct };
   }, [linkedConv, turns, official]);
 
-  const modelSelectOptions = useMemo(() => {
+  const EFFORT_ORDER = ['Low', 'Medium', 'High', 'XHigh', 'Max'];
+
+  const modelFamilies = useMemo(() => {
     const list = official?.models?.models || [];
-    return list.map((m) => ({
-      value: m.id,
-      label: m.label,
-      description: `${m.provider} · ${m.tag} · ${formatNumber(m.contextWindow)} 上下文`,
+    const map = new Map<
+      string,
+      {
+        family: string;
+        provider: string;
+        contextWindow: number;
+        variants: OfficialModelInfo[];
+      }
+    >();
+    for (const m of list) {
+      const key = m.family || m.label;
+      const group = map.get(key) ?? {
+        family: key,
+        provider: m.provider,
+        contextWindow: m.contextWindow,
+        variants: [],
+      };
+      group.variants.push(m);
+      map.set(key, group);
+    }
+    return Array.from(map.values()).map((g) => ({
+      ...g,
+      variants: [...g.variants].sort(
+        (a, b) =>
+          (EFFORT_ORDER.indexOf(a.effort) === -1 ? 99 : EFFORT_ORDER.indexOf(a.effort)) -
+          (EFFORT_ORDER.indexOf(b.effort) === -1 ? 99 : EFFORT_ORDER.indexOf(b.effort)),
+      ),
     }));
   }, [official]);
+
+  const activeModelObj = useMemo(() => {
+    const list = official?.models?.models || [];
+    return (
+      list.find((m) => m.id === official?.activeModel) ??
+      official?.activeModelMeta ??
+      list[0] ??
+      null
+    );
+  }, [official]);
+
+  const activeFamilyGroup = useMemo(() => {
+    if (!activeModelObj) return modelFamilies[0] ?? null;
+    return (
+      modelFamilies.find((g) => g.variants.some((v) => v.id === activeModelObj.id)) ??
+      modelFamilies[0] ??
+      null
+    );
+  }, [modelFamilies, activeModelObj]);
 
   const disabled = config?.antigravity ? !config.antigravity.enabled : false;
 
@@ -1238,19 +1282,27 @@ export function AntigravityView({
         }}
       >
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Official Model Picker */}
-          <div className="w-56 sm:w-60">
-            <Select
-              value={official?.activeModel || ''}
-              options={
-                modelSelectOptions.length
-                  ? modelSelectOptions
-                  : [{ value: '', label: '加载官方模型...' }]
-              }
-              onChange={(v) => void handleSwitchModel(v)}
-              disabled={switchingModel || (official ? !official.installed : false)}
-              size="sm"
-            />
+          {/* Brand Crest + Live CLI Status */}
+          <div className="flex items-center gap-2">
+            <span
+              className="flex h-6 w-6 items-center justify-center rounded-lg border"
+              style={{
+                borderColor: 'var(--prism-border-strong)',
+                background: 'var(--prism-accent-soft)',
+                color: 'var(--prism-accent)',
+              }}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+            </span>
+            <span className="text-xs font-semibold tracking-tight">Antigravity</span>
+            {official?.version && (
+              <span
+                className="hidden rounded px-1.5 py-0.5 font-mono text-[10px] sm:inline"
+                style={{ background: 'var(--prism-surface-2)', color: 'var(--prism-text-dim)' }}
+              >
+                {official.version}
+              </span>
+            )}
           </div>
 
           {/* Inline Official Quota Pills (5h + Weekly + Reset Countdown, Zero Bloat) */}
@@ -1888,17 +1940,10 @@ export function AntigravityView({
           </div>
 
           {/* =================================================================
-              3. FLOATING OBSIDIAN PRISM COMPOSER DOCK (with 512K Context Vial)
+              3. OBSIDIAN PRISM COMPOSER CARD (Model Crystal Picker + Effort Slider + Context Vial)
              ================================================================= */}
           <div className="px-4 pb-3.5 pt-1 sm:px-6">
-            <div
-              className="relative mx-auto max-w-[820px] rounded-2xl border transition"
-              style={{
-                borderColor: 'var(--prism-border-strong)',
-                background: 'var(--prism-surface)',
-                boxShadow: 'var(--prism-shadow)',
-              }}
-            >
+            <div className="prism-composer-card mx-auto max-w-[820px] rounded-2xl transition">
               {showWorkspaceBar && (
                 <div
                   className="flex items-center gap-2 border-b px-3.5 py-2 text-xs"
@@ -1940,22 +1985,319 @@ export function AntigravityView({
                 style={{ color: 'var(--prism-text)' }}
               />
 
+              {/* Obsidian Prism Composer Footer */}
               <div
                 className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2"
                 style={{ borderColor: 'var(--prism-border)' }}
               >
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {/* 512K Context Vial nestled right beside composer controls */}
+                  {/* 1. Obsidian Prism Model Picker + Cut-Crystal Effort Slider Popover */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModelPickerOpen((o) => !o);
+                        setVialPopoverOpen(false);
+                      }}
+                      disabled={switchingModel}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition hover:opacity-90"
+                      style={{
+                        borderColor: modelPickerOpen
+                          ? 'var(--prism-accent)'
+                          : 'var(--prism-border-strong)',
+                        background: 'var(--prism-surface-2)',
+                        color: 'var(--prism-text)',
+                      }}
+                      title="点击切换官方模型与推理强度"
+                    >
+                      <Sparkles
+                        className="h-3.5 w-3.5 shrink-0"
+                        style={{ color: 'var(--prism-accent)' }}
+                      />
+                      <span className="max-w-[150px] truncate">
+                        {activeModelObj?.family || activeModelObj?.label || '加载官方模型…'}
+                      </span>
+                      {activeModelObj?.effort && (
+                        <span
+                          className="rounded px-1.5 py-0.2 font-mono text-[10px] font-semibold"
+                          style={{
+                            background: 'var(--prism-accent-soft)',
+                            color: 'var(--prism-accent)',
+                          }}
+                        >
+                          {activeModelObj.effort}
+                        </span>
+                      )}
+                      <ChevronDown
+                        className={`h-3 w-3 transition-transform ${modelPickerOpen ? 'rotate-180' : ''}`}
+                        style={{ color: 'var(--prism-text-dim)' }}
+                      />
+                    </button>
+
+                    {modelPickerOpen && (
+                      <div
+                        className="absolute bottom-9 left-0 z-50 w-80 rounded-2xl border p-3 shadow-2xl backdrop-blur-xl"
+                        style={{
+                          background: 'var(--prism-surface)',
+                          borderColor: 'var(--prism-border-strong)',
+                          boxShadow: 'var(--prism-shadow)',
+                        }}
+                      >
+                        <div className="mb-2 flex items-center justify-between">
+                          <span
+                            className="text-[11px] font-semibold tracking-wide"
+                            style={{ color: 'var(--prism-text-muted)' }}
+                          >
+                            官方模型选择 (
+                            {official?.models?.source === 'official' ? 'agy 实时' : '缓存'})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setModelPickerOpen(false)}
+                            style={{ color: 'var(--prism-text-dim)' }}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        {/* Model Family List */}
+                        <div className="space-y-1">
+                          {modelFamilies.map((fam) => {
+                            const isCurrentFamily = activeFamilyGroup?.family === fam.family;
+                            const targetVariant =
+                              fam.variants.find((v) => v.effort === activeModelObj?.effort) ??
+                              fam.variants[Math.min(2, fam.variants.length - 1)] ??
+                              fam.variants[0];
+                            return (
+                              <button
+                                key={fam.family}
+                                type="button"
+                                onClick={() => {
+                                  if (targetVariant) void handleSwitchModel(targetVariant.id);
+                                }}
+                                className="flex w-full items-center justify-between rounded-xl border px-2.5 py-2 text-left transition"
+                                style={{
+                                  borderColor: isCurrentFamily
+                                    ? 'var(--prism-accent)'
+                                    : 'var(--prism-border)',
+                                  background: isCurrentFamily
+                                    ? 'var(--prism-accent-soft)'
+                                    : 'var(--prism-canvas)',
+                                }}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className="flex h-6 w-6 items-center justify-center rounded-lg"
+                                    style={{
+                                      background: 'var(--prism-surface-2)',
+                                      color: 'var(--prism-accent)',
+                                    }}
+                                  >
+                                    <Sparkles className="h-3.5 w-3.5" />
+                                  </span>
+                                  <div>
+                                    <div className="text-xs font-semibold">{fam.family}</div>
+                                    <div
+                                      className="font-mono text-[10px]"
+                                      style={{ color: 'var(--prism-text-dim)' }}
+                                    >
+                                      {fam.provider} · {formatNumber(fam.contextWindow)} 上下文
+                                    </div>
+                                  </div>
+                                </div>
+                                {isCurrentFamily && (
+                                  <Check
+                                    className="h-3.5 w-3.5"
+                                    style={{ color: 'var(--prism-accent)' }}
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Obsidian Prism Cut-Crystal Effort Slider */}
+                        {activeFamilyGroup && activeFamilyGroup.variants.length > 1 && (
+                          <div
+                            className="mt-3 rounded-xl border p-2.5"
+                            style={{
+                              borderColor: 'var(--prism-border)',
+                              background: 'var(--prism-canvas)',
+                            }}
+                          >
+                            <div className="mb-2 flex items-center justify-between text-[11px]">
+                              <span style={{ color: 'var(--prism-text-muted)' }}>
+                                推理深度 (Reasoning Effort)
+                              </span>
+                              <span
+                                className="font-mono font-semibold"
+                                style={{ color: 'var(--prism-accent)' }}
+                              >
+                                {activeModelObj?.effort || 'High'}
+                              </span>
+                            </div>
+
+                            {(() => {
+                              const variants = activeFamilyGroup.variants;
+                              const activeIdx = Math.max(
+                                0,
+                                variants.findIndex((v) => v.id === activeModelObj?.id),
+                              );
+                              const pct =
+                                variants.length > 1
+                                  ? (activeIdx / (variants.length - 1)) * 100
+                                  : 100;
+                              return (
+                                <>
+                                  <div
+                                    className="relative my-2 h-2 w-full rounded-full"
+                                    style={{ background: 'var(--prism-surface-2)' }}
+                                  >
+                                    <div
+                                      className="h-full rounded-full transition-all duration-200"
+                                      style={{
+                                        width: `${Math.max(10, pct)}%`,
+                                        background: 'var(--prism-effort-track)',
+                                      }}
+                                    />
+                                  </div>
+                                  <div
+                                    className="grid gap-1"
+                                    style={{
+                                      gridTemplateColumns: `repeat(${variants.length}, minmax(0, 1fr))`,
+                                    }}
+                                  >
+                                    {variants.map((v) => {
+                                      const selected = v.id === activeModelObj?.id;
+                                      return (
+                                        <button
+                                          key={v.id}
+                                          type="button"
+                                          onClick={() => {
+                                            void handleSwitchModel(v.id);
+                                            setEffort('');
+                                            setModelPickerOpen(false);
+                                          }}
+                                          className="rounded-lg py-1 text-center font-mono text-[10.5px] font-medium transition"
+                                          style={{
+                                            background: selected
+                                              ? 'var(--prism-accent-soft)'
+                                              : 'transparent',
+                                            color: selected
+                                              ? 'var(--prism-accent)'
+                                              : 'var(--prism-text-dim)',
+                                          }}
+                                        >
+                                          {v.effort}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Compact Single Mode Cycle Pill */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExecMode((m) =>
+                        m === 'auto' ? 'plan' : m === 'plan' ? 'accept-edits' : 'auto',
+                      )
+                    }
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition hover:opacity-90"
+                    style={{
+                      borderColor: 'var(--prism-border)',
+                      background: 'var(--prism-canvas)',
+                      color: 'var(--prism-text-muted)',
+                    }}
+                    title="点击切换执行模式（Auto / Plan / Edit）"
+                  >
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{
+                        background:
+                          execMode === 'auto'
+                            ? '#10b981'
+                            : execMode === 'plan'
+                              ? '#669df6'
+                              : '#f59e0b',
+                      }}
+                    />
+                    <span>
+                      {execMode === 'auto' ? 'Auto' : execMode === 'plan' ? 'Plan' : 'Edit'}
+                    </span>
+                  </button>
+
+                  {/* 3. Workspace Pill */}
+                  <button
+                    type="button"
+                    onClick={() => setShowWorkspaceBar((v) => !v)}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] transition hover:opacity-90"
+                    style={{
+                      borderColor: 'var(--prism-border)',
+                      background: 'var(--prism-canvas)',
+                      color: 'var(--prism-text-muted)',
+                    }}
+                    title={workspace || '设置工作区目录'}
+                  >
+                    <FolderOpen className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
+                    <span className="max-w-[115px] truncate font-mono">
+                      {workspace ? workspace.split('/').pop() || workspace : '工作区'}
+                    </span>
+                  </button>
+
+                  {/* 4. Auto-approve & Sandbox Icon Toggles */}
+                  <button
+                    type="button"
+                    onClick={() => setAutoApprove((v) => !v)}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border transition"
+                    style={{
+                      borderColor: autoApprove ? 'rgba(245,158,11,0.5)' : 'var(--prism-border)',
+                      background: autoApprove ? 'rgba(245,158,11,0.14)' : 'transparent',
+                      color: autoApprove ? '#f59e0b' : 'var(--prism-text-dim)',
+                    }}
+                    title={
+                      autoApprove ? '已开启：自动放行工具权限' : '自动放行工具权限（点击开启）'
+                    }
+                  >
+                    <Zap className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSandbox((v) => !v)}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border transition"
+                    style={{
+                      borderColor: sandbox ? 'rgba(16,185,129,0.5)' : 'var(--prism-border)',
+                      background: sandbox ? 'rgba(16,185,129,0.14)' : 'transparent',
+                      color: sandbox ? '#10b981' : 'var(--prism-text-dim)',
+                    }}
+                    title={sandbox ? '已开启：沙盒模式' : '沙盒隔离模式（点击开启）'}
+                  >
+                    <Shield className="h-3 w-3" />
+                  </button>
+                </div>
+
+                {/* Right Side (Obsidian Prism Signature: 512K Context Vial + Keycap + Send/Stop) */}
+                <div className="flex items-center gap-2">
                   <div className="relative">
                     <ContextVial
                       percent={activeContextInfo.pct}
                       usedTokens={activeContextInfo.used}
                       contextWindow={activeContextInfo.cw}
-                      onClick={() => setVialPopoverOpen((o) => !o)}
+                      onClick={() => {
+                        setVialPopoverOpen((o) => !o);
+                        setModelPickerOpen(false);
+                      }}
                     />
                     {vialPopoverOpen && (
                       <div
-                        className="absolute bottom-9 left-0 z-40 w-68 rounded-2xl border p-3 shadow-2xl"
+                        className="absolute bottom-9 right-0 z-50 w-68 rounded-2xl border p-3 shadow-2xl"
                         style={{
                           background: 'var(--prism-surface)',
                           borderColor: 'var(--prism-border-strong)',
@@ -2011,107 +2353,6 @@ export function AntigravityView({
                     )}
                   </div>
 
-                  {/* Workspace Pill */}
-                  <button
-                    type="button"
-                    onClick={() => setShowWorkspaceBar((v) => !v)}
-                    className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] transition hover:opacity-90"
-                    style={{
-                      borderColor: 'var(--prism-border)',
-                      background: 'var(--prism-canvas)',
-                      color: 'var(--prism-text-muted)',
-                    }}
-                    title={workspace || '设置工作区目录'}
-                  >
-                    <FolderOpen className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
-                    <span className="max-w-[110px] truncate font-mono">
-                      {workspace ? workspace.split('/').pop() || workspace : '工作区'}
-                    </span>
-                  </button>
-
-                  {/* Mode Toggle */}
-                  <div
-                    className="inline-flex h-7 items-center rounded-lg border p-0.5"
-                    style={{
-                      borderColor: 'var(--prism-border)',
-                      background: 'var(--prism-canvas)',
-                    }}
-                  >
-                    {(['auto', 'plan', 'accept-edits'] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setExecMode(m)}
-                        className="rounded-md px-2 py-0.5 text-[10.5px] font-medium transition"
-                        style={{
-                          background: execMode === m ? 'var(--prism-accent-soft)' : 'transparent',
-                          color: execMode === m ? 'var(--prism-accent)' : 'var(--prism-text-dim)',
-                        }}
-                      >
-                        {m === 'auto' ? 'Auto' : m === 'plan' ? 'Plan' : 'Edit'}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Effort Slider Pills */}
-                  <div
-                    className="hidden h-7 items-center rounded-lg border p-0.5 sm:inline-flex"
-                    style={{
-                      borderColor: 'var(--prism-border)',
-                      background: 'var(--prism-canvas)',
-                    }}
-                  >
-                    {[
-                      { k: '', l: '默认' },
-                      { k: 'low', l: 'Low' },
-                      { k: 'medium', l: 'Med' },
-                      { k: 'high', l: 'High' },
-                      { k: 'xhigh', l: 'XHigh' },
-                    ].map((ef) => (
-                      <button
-                        key={ef.k || 'default'}
-                        type="button"
-                        onClick={() => setEffort(ef.k)}
-                        className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium transition"
-                        style={{
-                          background: effort === ef.k ? 'var(--prism-accent-soft)' : 'transparent',
-                          color: effort === ef.k ? 'var(--prism-accent)' : 'var(--prism-text-dim)',
-                        }}
-                      >
-                        {ef.l}
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setAutoApprove((v) => !v)}
-                    className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10.5px] transition"
-                    style={{
-                      borderColor: autoApprove ? 'rgba(245,158,11,0.5)' : 'var(--prism-border)',
-                      background: autoApprove ? 'rgba(245,158,11,0.14)' : 'transparent',
-                      color: autoApprove ? '#f59e0b' : 'var(--prism-text-dim)',
-                    }}
-                    title="自动放行工具权限"
-                  >
-                    <Zap className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSandbox((v) => !v)}
-                    className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[10.5px] transition"
-                    style={{
-                      borderColor: sandbox ? 'rgba(16,185,129,0.5)' : 'var(--prism-border)',
-                      background: sandbox ? 'rgba(16,185,129,0.14)' : 'transparent',
-                      color: sandbox ? '#10b981' : 'var(--prism-text-dim)',
-                    }}
-                    title="沙盒模式"
-                  >
-                    <Shield className="h-3 w-3" />
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
                   <span className="prism-keycap hidden sm:inline-flex">⌘↵</span>
                   {streaming ? (
                     <button

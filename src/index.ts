@@ -16,7 +16,9 @@ import { ConfigStore, loadConfig, type ConfigPatch, type McpConfig } from './con
 import { createMcpServerBundle } from './server.js';
 import {
   cancelAntigravityTaskById,
+  getAntigravityConversationMessages,
   getOfficialAntigravitySnapshot,
+  listAntigravityConversations,
   startAntigravityTaskStream,
 } from './tools/antigravity.js';
 import { AuditLogger, type AuditCategory } from './utils/audit.js';
@@ -1396,7 +1398,9 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             'Content-Type': 'text/event-stream; charset=utf-8',
             'Cache-Control': 'no-cache, no-transform',
             Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
           });
+          res.flushHeaders?.();
 
           const handle = startShellCommandStream(command, {
             cwd: targetCwd,
@@ -1497,12 +1501,51 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           return;
         }
 
-        // Antigravity official models & quota snapshot + real-time SSE streaming execution
+        // Antigravity official models & quota snapshot + fast conversations + real-time SSE streaming
         if (req.method === 'GET' && url.pathname === '/api/antigravity/official') {
           try {
             const refresh = url.searchParams.get('refresh') === '1';
-            const snapshot = await getOfficialAntigravitySnapshot(configStore, refresh);
+            const cachedOnly = url.searchParams.get('cached') === '1';
+            const snapshot = await getOfficialAntigravitySnapshot(configStore, refresh, cachedOnly);
             sendJson(res, 200, { ok: true, ...snapshot });
+          } catch (err) {
+            sendJson(res, 500, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'GET' && url.pathname === '/api/antigravity/conversations') {
+          try {
+            const limit = Math.min(Math.max(1, Number(url.searchParams.get('limit')) || 50), 100);
+            const conversations = await listAntigravityConversations(limit, 512_000);
+            sendJson(res, 200, { ok: true, conversations });
+          } catch (err) {
+            sendJson(res, 500, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'GET' && url.pathname.startsWith('/api/antigravity/conversations/')) {
+          try {
+            const convId = decodeURIComponent(
+              url.pathname.slice('/api/antigravity/conversations/'.length),
+            );
+            if (!convId) {
+              sendJson(res, 400, { ok: false, error: 'conversationId 不能为空' });
+              return;
+            }
+            const data = await getAntigravityConversationMessages(convId);
+            if (!data) {
+              sendJson(res, 404, { ok: false, error: '未找到该历史会话数据' });
+              return;
+            }
+            sendJson(res, 200, { ok: true, ...data });
           } catch (err) {
             sendJson(res, 500, {
               ok: false,
