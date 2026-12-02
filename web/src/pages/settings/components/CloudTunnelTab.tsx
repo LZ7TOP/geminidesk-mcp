@@ -184,12 +184,22 @@ export function CloudTunnelTab({
             <Badge tone={tunnel?.running && tunnel.publicUrl ? 'ok' : 'neutral'}>
               {tunnel?.running ? (tunnel.publicUrl ? '公网在线' : '连接中...') : '未启动'}
             </Badge>
-            <Badge tone={daemon?.running ? 'ok' : daemon && !daemon.supported ? 'info' : 'warn'}>
+            <Badge
+              tone={
+                daemon?.running
+                  ? 'ok'
+                  : daemon && (!daemon.supported || (daemon.backend === 'pm2' && !daemon.installed))
+                    ? 'info'
+                    : 'warn'
+              }
+            >
               {daemon?.running
-                ? `launchd 运行中 (${daemon.pid})`
+                ? `${daemon.backend === 'pm2' ? 'PM2' : 'launchd'} 运行中 (${daemon.pid ?? '-'})`
                 : daemon && !daemon.supported
                   ? '本机服务运行中'
-                  : '守护进程未运行'}
+                  : daemon?.backend === 'pm2' && !daemon.installed
+                    ? '本机服务运行中 (可安装 PM2 守护)'
+                    : '守护进程未运行'}
             </Badge>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">

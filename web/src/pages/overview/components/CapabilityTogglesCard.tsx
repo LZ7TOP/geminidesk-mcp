@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ArrowUpRight,
+  Bot,
   Database,
   FolderOpen,
   GitBranch,
@@ -11,7 +12,8 @@ import {
 import type { SanitizedConfig, ViewKey } from '../../../types';
 import { Badge, btnGhost, Card } from '../../../components/ui';
 
-export type ToggleableCapability = 'terminal' | 'services' | 'git' | 'mysql' | 'apps';
+export type ToggleableCapability =
+  'terminal' | 'services' | 'git' | 'mysql' | 'apps' | 'antigravity';
 
 export interface CapabilityTogglesCardProps {
   config: SanitizedConfig | null;
@@ -65,6 +67,13 @@ export function CapabilityTogglesCard({
       enabled: config?.apps.enabled ?? false,
       icon: Layers,
       jump: 'ops',
+    },
+    {
+      key: 'antigravity',
+      title: 'Antigravity 模型协同',
+      enabled: config?.antigravity?.enabled ?? false,
+      icon: Bot,
+      jump: 'antigravity',
     },
   ];
 

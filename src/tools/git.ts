@@ -304,4 +304,64 @@ export function registerGitTools(
       }
     },
   );
+
+  registry.register(
+    server,
+    {
+      name: 'git_stash',
+      title: 'Git Stash Operations',
+      description: '查看、暂存（push）、弹出（pop）、应用（apply）或丢弃（drop）Git Stash 记录。',
+      category: 'git',
+      auditCategory: 'write',
+      inputSchema: {
+        repoPath: z.string().optional().describe('Git 仓库路径'),
+        action: z
+          .enum(['list', 'push', 'pop', 'apply', 'drop'])
+          .optional()
+          .default('list')
+          .describe('Stash 操作类型'),
+        message: z.string().optional().describe('push 时的备注信息'),
+        index: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('pop/apply/drop 时的 stash@{index} 编号'),
+        includeUntracked: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('push 时是否包含未跟踪文件 (-u)'),
+      },
+    },
+    async ({ repoPath, action, message, index, includeUntracked }) => {
+      try {
+        const args = ['stash', action];
+        if (action === 'push') {
+          if (includeUntracked) args.push('-u');
+          if (message && message.trim()) args.push('-m', message.trim());
+        } else if (action !== 'list' && index !== undefined) {
+          args.push(`stash@{${index}}`);
+        }
+
+        const { cwd, res } = await execGit(configStore, repoPath, args);
+        if (res.exitCode !== 0) {
+          throw new Error(res.stderr.trim() || res.stdout.trim() || `git stash ${action} failed`);
+        }
+        const output = [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join('\n');
+        return formatJsonResult({
+          success: true,
+          repoPath: cwd,
+          action,
+          ...(action === 'list'
+            ? {
+                entries: output ? output.split(/\r?\n/).filter(Boolean) : [],
+              }
+            : { output: output || 'Done' }),
+        });
+      } catch (error) {
+        return formatErrorResult(error);
+      }
+    },
+  );
 }

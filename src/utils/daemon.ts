@@ -3,11 +3,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveExecutable } from '../config.js';
 import { runProcess } from './exec.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export const DAEMON_LABEL = 'com.local-system-mcp.server';
+export const PM2_APP_NAME = 'geminidesk-mcp';
 
 export function getDaemonPaths() {
   const home = os.homedir();
@@ -104,6 +106,7 @@ ${argTags}
 
 export interface DaemonStatus {
   supported: boolean;
+  backend?: 'launchd' | 'pm2';
   label: string;
   installed: boolean;
   running: boolean;
@@ -115,9 +118,83 @@ export interface DaemonStatus {
   detail?: string;
 }
 
+function resolvePm2Binary(): string | null {
+  const pm2 = resolveExecutable('pm2');
+  return path.isAbsolute(pm2) ? pm2 : null;
+}
+
+function getPm2LogPaths() {
+  const pm2Home = process.env.PM2_HOME || path.join(os.homedir(), '.pm2');
+  return {
+    stdoutLog: path.join(pm2Home, 'logs', `${PM2_APP_NAME}-out.log`),
+    stderrLog: path.join(pm2Home, 'logs', `${PM2_APP_NAME}-error.log`),
+  };
+}
+
+function parsePm2Jlist(raw: string): Array<{
+  name?: string;
+  pid?: number;
+  pm2_env?: { status?: string };
+}> {
+  const start = raw.indexOf('[');
+  const end = raw.lastIndexOf(']');
+  if (start === -1 || end <= start) return [];
+  try {
+    const parsed = JSON.parse(raw.slice(start, end + 1)) as unknown;
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function getPm2DaemonStatus(pm2Bin: string): Promise<DaemonStatus> {
+  const paths = getDaemonPaths();
+  const pm2Logs = getPm2LogPaths();
+  const res = await runProcess(pm2Bin, ['jlist'], {
+    timeoutMs: 8000,
+    maxOutputBytes: 512 * 1024,
+  }).catch(() => null);
+
+  let installed = false;
+  let running = false;
+  let pid: number | null = null;
+  if (res && res.exitCode === 0) {
+    const list = parsePm2Jlist(res.stdout);
+    const proc = list.find((p) => p.name === PM2_APP_NAME);
+    if (proc) {
+      installed = true;
+      const statusStr = proc.pm2_env?.status || '';
+      running = statusStr === 'online' || statusStr === 'launching';
+      pid = typeof proc.pid === 'number' && proc.pid > 0 ? proc.pid : null;
+    }
+  }
+
+  return {
+    supported: true,
+    backend: 'pm2',
+    label: PM2_APP_NAME,
+    installed,
+    running,
+    pid,
+    plistPath: paths.plistPath,
+    configPath: paths.configPath,
+    stdoutLog: pm2Logs.stdoutLog,
+    stderrLog: pm2Logs.stderrLog,
+    detail: installed
+      ? running
+        ? `PM2 守护运行中 (PID ${pid ?? '-'})`
+        : 'PM2 守护已注册但未运行'
+      : '已检测到 PM2，可在控制台一键安装守护服务',
+  };
+}
+
 export async function getDaemonStatus(): Promise<DaemonStatus> {
   const paths = getDaemonPaths();
   if (process.platform !== 'darwin') {
+    const pm2Bin = resolvePm2Binary();
+    if (pm2Bin) {
+      return getPm2DaemonStatus(pm2Bin);
+    }
     return {
       supported: false,
       label: paths.label,
@@ -130,8 +207,8 @@ export async function getDaemonStatus(): Promise<DaemonStatus> {
       stderrLog: paths.stderrLog,
       detail:
         process.platform === 'win32'
-          ? 'macOS launchd 守护仅适用于 macOS；Windows 下可直接运行 npm run start:ui，或使用任务计划程序 (Task Scheduler) / PM2 配置开机自启。'
-          : 'launchd daemon management is only supported on macOS (use systemd on Linux).',
+          ? '未检测到 PM2；可运行 npm install -g pm2 以启用一键后台守护，或使用 npm run start:ui 直接启动。'
+          : 'launchd daemon management is only supported on macOS (install pm2 globally or use systemd on Linux).',
     };
   }
 
@@ -161,6 +238,7 @@ export async function getDaemonStatus(): Promise<DaemonStatus> {
 
   return {
     supported: true,
+    backend: 'launchd',
     label: paths.label,
     installed,
     running,
@@ -188,7 +266,48 @@ export async function installDaemon(options: {
   saveConfigFn: (targetPath: string) => string;
 }): Promise<DaemonStatus> {
   if (process.platform !== 'darwin') {
-    throw new Error('launchd daemon installation is only supported on macOS.');
+    const pm2Bin = resolvePm2Binary();
+    if (!pm2Bin) {
+      throw new Error('未检测到 PM2。请先执行 npm install -g pm2 后重试。');
+    }
+    const paths = getDaemonPaths();
+    await fs.mkdir(path.dirname(paths.configPath), { recursive: true });
+    options.saveConfigFn(paths.configPath);
+
+    const existing = await getPm2DaemonStatus(pm2Bin);
+    if (existing.installed) {
+      await runProcess(pm2Bin, ['delete', PM2_APP_NAME], {
+        timeoutMs: 10_000,
+        maxOutputBytes: 64 * 1024,
+      }).catch(() => {});
+    }
+
+    const startRes = await runProcess(
+      pm2Bin,
+      [
+        'start',
+        paths.entryScript,
+        '--name',
+        PM2_APP_NAME,
+        '--',
+        '--transport',
+        'http',
+        '--config',
+        paths.configPath,
+        '--host',
+        options.host,
+        '--port',
+        String(options.port),
+      ],
+      { timeoutMs: 20_000, maxOutputBytes: 256 * 1024 },
+    );
+    if (startRes.exitCode !== 0) {
+      throw new Error(startRes.stderr.trim() || startRes.stdout.trim() || 'pm2 start failed');
+    }
+    await runProcess(pm2Bin, ['save'], { timeoutMs: 10_000, maxOutputBytes: 64 * 1024 }).catch(
+      () => {},
+    );
+    return waitForDaemonRunning(2500);
   }
 
   const paths = getDaemonPaths();
@@ -258,7 +377,18 @@ export async function installDaemon(options: {
 
 export async function uninstallDaemon(): Promise<DaemonStatus> {
   if (process.platform !== 'darwin') {
-    throw new Error('launchd daemon uninstall is only supported on macOS.');
+    const pm2Bin = resolvePm2Binary();
+    if (!pm2Bin) {
+      throw new Error('未检测到 PM2。');
+    }
+    await runProcess(pm2Bin, ['delete', PM2_APP_NAME], {
+      timeoutMs: 10_000,
+      maxOutputBytes: 64 * 1024,
+    }).catch(() => {});
+    await runProcess(pm2Bin, ['save'], { timeoutMs: 10_000, maxOutputBytes: 64 * 1024 }).catch(
+      () => {},
+    );
+    return getDaemonStatus();
   }
 
   const paths = getDaemonPaths();
@@ -276,7 +406,20 @@ export async function uninstallDaemon(): Promise<DaemonStatus> {
 
 export async function restartDaemon(): Promise<DaemonStatus> {
   if (process.platform !== 'darwin') {
-    throw new Error('launchd daemon restart is only supported on macOS.');
+    const pm2Bin = resolvePm2Binary();
+    if (!pm2Bin) {
+      throw new Error('未检测到 PM2。');
+    }
+    const res = await runProcess(pm2Bin, ['restart', PM2_APP_NAME], {
+      timeoutMs: 15_000,
+      maxOutputBytes: 128 * 1024,
+    });
+    if (res.exitCode !== 0) {
+      throw new Error(
+        res.stderr.trim() || res.stdout.trim() || `pm2 restart failed (${res.exitCode})`,
+      );
+    }
+    return waitForDaemonRunning(2500);
   }
 
   const paths = getDaemonPaths();
@@ -297,7 +440,7 @@ export async function readDaemonLogs(lines = 120): Promise<{
   stdout: string;
   stderr: string;
 }> {
-  const paths = getDaemonPaths();
+  const paths = process.platform === 'darwin' ? getDaemonPaths() : getPm2LogPaths();
   const readTail = async (filePath: string) => {
     try {
       const content = await fs.readFile(filePath, 'utf8');

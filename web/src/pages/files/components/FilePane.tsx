@@ -1,6 +1,6 @@
 import React from 'react';
 import { Download, Eye, File, Folder, HardDrive, Link2, RefreshCw, Trash2 } from 'lucide-react';
-import { authorizedDownload, formatBytes } from '../../../lib/api';
+import { formatBytes } from '../../../lib/api';
 import type { FsEntry } from '../../../types';
 import { btnGhost, Card } from '../../../components/ui';
 import styles from '../FilesPage.module.css';
@@ -22,6 +22,7 @@ export interface FilePaneProps {
   onToggleSort: (field: SortField) => void;
   onDiskUsage: () => void;
   onDeletePaths: (paths: string[]) => void;
+  onDownloadFile: (path: string, filename: string) => void;
 }
 
 export function FilePane({
@@ -39,6 +40,7 @@ export function FilePane({
   onToggleSort,
   onDiskUsage,
   onDeletePaths,
+  onDownloadFile,
 }: FilePaneProps) {
   return (
     <div className="grid gap-4 lg:grid-cols-12">
@@ -183,12 +185,7 @@ export function FilePane({
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              void authorizedDownload(
-                                `/api/files/download?path=${encodeURIComponent(item.path)}`,
-                                item.name,
-                              )
-                            }
+                            onClick={() => onDownloadFile(item.path, item.name)}
                             title="下载"
                             className={btnGhost}
                           >

@@ -73,7 +73,7 @@ export function useTerminalTabs(
         cwd: cwdInput || defaultCwd,
         runId: null,
         meta: '就绪',
-        buffer: '\x1b[36m[Local System MCP]\x1b[0m 新标签页已就绪。\r\n',
+        buffer: '\x1b[36m[GeminiDesk MCP]\x1b[0m 新标签页已就绪。\r\n',
         history: [],
       },
     ]);

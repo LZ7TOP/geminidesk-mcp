@@ -1,4 +1,5 @@
-import { constants as fsConstants } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -1633,6 +1634,160 @@ export function registerFilesystemTools(
             totalSizeBytes: usedBytes,
             truncated,
           },
+        });
+      } catch (error) {
+        return formatErrorResult(error);
+      }
+    },
+  );
+
+  registry.register(
+    server,
+    {
+      name: 'fs_archive',
+      title: 'Compress or Extract Archive (zip / tar.gz)',
+      description:
+        '跨平台压缩打包多个文件/目录为 .zip，或解压 .zip / .tar.gz / .tgz 归档文件到目标目录。',
+      category: 'filesystem',
+      auditCategory: 'write',
+      inputSchema: {
+        action: z.enum(['zip', 'unzip']).describe('操作类型：zip 压缩或 unzip 解压'),
+        paths: z.array(z.string()).optional().describe('zip 压缩时要打包的路径列表'),
+        sourcePath: z.string().optional().describe('unzip 解压时的压缩包路径'),
+        outputPath: z.string().min(1).describe('zip 输出文件路径或 unzip 目标解压目录'),
+      },
+    },
+    async ({ action, paths, sourcePath, outputPath }) => {
+      try {
+        const config = configStore.get();
+        if (action === 'zip') {
+          assertFeatureEnabled(config.filesystem.read, 'filesystem.read');
+          assertFeatureEnabled(config.filesystem.write, 'filesystem.write');
+          if (!paths || paths.length === 0) {
+            throw new Error('paths is required when action="zip".');
+          }
+          const resolvedInputs = await Promise.all(
+            paths.map((p) => resolveAuthorizedPath(p, config)),
+          );
+          const resolvedOut = await resolveAuthorizedPath(outputPath, config);
+          await fs.mkdir(path.dirname(resolvedOut), { recursive: true });
+          const commonParent = path.dirname(resolvedInputs[0]);
+          const relativeNames = resolvedInputs.map(
+            (p) => path.relative(commonParent, p) || path.basename(p),
+          );
+          const resProc =
+            process.platform === 'win32'
+              ? await runProcess(
+                  'powershell.exe',
+                  [
+                    '-NoProfile',
+                    '-NonInteractive',
+                    '-Command',
+                    `Compress-Archive -LiteralPath @(${resolvedInputs.map((p) => `'${p.replace(/'/g, "''")}'`).join(',')}) -DestinationPath '${resolvedOut.replace(/'/g, "''")}' -Force`,
+                  ],
+                  { timeoutMs: 120_000, maxOutputBytes: 256 * 1024 },
+                )
+              : await runProcess('zip', ['-r', resolvedOut, ...relativeNames], {
+                  cwd: commonParent,
+                  timeoutMs: 120_000,
+                  maxOutputBytes: 256 * 1024,
+                });
+          if (resProc.exitCode !== 0) {
+            throw new Error(resProc.stderr.trim() || `zip failed (${resProc.exitCode})`);
+          }
+          const stat = await fs.stat(resolvedOut);
+          return formatJsonResult({
+            success: true,
+            action: 'zip',
+            outputPath: resolvedOut,
+            inputCount: resolvedInputs.length,
+            sizeBytes: stat.size,
+          });
+        }
+
+        assertFeatureEnabled(config.filesystem.read, 'filesystem.read');
+        assertFeatureEnabled(config.filesystem.write, 'filesystem.write');
+        if (!sourcePath) {
+          throw new Error('sourcePath is required when action="unzip".');
+        }
+        const src = await resolveAuthorizedPath(sourcePath, config);
+        const dst = await resolveAuthorizedPath(outputPath, config);
+        await fs.mkdir(dst, { recursive: true });
+        const lowerSrc = src.toLowerCase();
+        const resProc =
+          lowerSrc.endsWith('.tar.gz') || lowerSrc.endsWith('.tgz')
+            ? await runProcess('tar', ['-xzf', src, '-C', dst], {
+                timeoutMs: 120_000,
+                maxOutputBytes: 256 * 1024,
+              })
+            : process.platform === 'win32'
+              ? await runProcess(
+                  'powershell.exe',
+                  [
+                    '-NoProfile',
+                    '-NonInteractive',
+                    '-Command',
+                    `Expand-Archive -LiteralPath '${src.replace(/'/g, "''")}' -DestinationPath '${dst.replace(/'/g, "''")}' -Force`,
+                  ],
+                  { timeoutMs: 120_000, maxOutputBytes: 256 * 1024 },
+                )
+              : await runProcess('unzip', ['-o', src, '-d', dst], {
+                  timeoutMs: 120_000,
+                  maxOutputBytes: 256 * 1024,
+                });
+        if (resProc.exitCode !== 0) {
+          throw new Error(resProc.stderr.trim() || `extract failed (${resProc.exitCode})`);
+        }
+        return formatJsonResult({
+          success: true,
+          action: 'unzip',
+          sourcePath: src,
+          outputPath: dst,
+        });
+      } catch (error) {
+        return formatErrorResult(error);
+      }
+    },
+  );
+
+  registry.register(
+    server,
+    {
+      name: 'fs_hash_file',
+      title: 'Compute File Hash / Checksum',
+      description: '流式计算文件校验和（支持 sha256、md5、sha1），适用于大文件完整性校验。',
+      category: 'filesystem',
+      auditCategory: 'read',
+      inputSchema: {
+        path: z.string().min(1).describe('目标文件路径'),
+        algorithm: z
+          .enum(['sha256', 'md5', 'sha1'])
+          .optional()
+          .default('sha256')
+          .describe('哈希算法'),
+      },
+    },
+    async ({ path: inputPath, algorithm }) => {
+      try {
+        const config = configStore.get();
+        assertFeatureEnabled(config.filesystem.read, 'filesystem.read');
+        const targetPath = await resolveAuthorizedPath(inputPath, config);
+        const stat = await fs.stat(targetPath);
+        if (!stat.isFile()) {
+          throw new Error(`Path is not a regular file: ${targetPath}`);
+        }
+        const hash = await new Promise<string>((resolve, reject) => {
+          const h = createHash(algorithm);
+          const stream = createReadStream(targetPath);
+          stream.on('data', (chunk) => h.update(chunk));
+          stream.on('end', () => resolve(h.digest('hex')));
+          stream.on('error', reject);
+        });
+        return formatJsonResult({
+          path: targetPath,
+          algorithm,
+          sizeBytes: stat.size,
+          hash,
         });
       } catch (error) {
         return formatErrorResult(error);

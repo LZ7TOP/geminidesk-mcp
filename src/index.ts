@@ -1064,7 +1064,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               label: 'HTTP / MCP 服务状态',
               ok: true,
               detail: daemon.running
-                ? `macOS launchd 守护运行中 (PID ${daemon.pid ?? '-'})`
+                ? `${daemon.backend === 'pm2' ? 'PM2' : 'macOS launchd'} 守护运行中 (PID ${daemon.pid ?? '-'})`
                 : !daemon.supported
                   ? `${process.platform === 'win32' ? 'Windows' : '当前平台'}本机 HTTP 服务在线 (${activeCfg.http.host}:${activeCfg.http.port})`
                   : `HTTP 服务在线 (${activeCfg.http.host}:${activeCfg.http.port})`,

@@ -49,8 +49,13 @@ export function useFilePane({
 
   const rootChips = useMemo(() => {
     const roots = config?.allowedRoots || [];
-    const isWin = roots.some((r) => /^[A-Za-z]:/.test(r)) || /^[A-Za-z]:/.test(currentDir);
-    return Array.from(new Set([...roots, '~', ...(isWin ? ['C:\\'] : ['/tmp'])]));
+    const allPaths = [...roots, currentDir].filter(Boolean);
+    const drives = allPaths
+      .map((r) => r.match(/^([A-Za-z]:)/)?.[1])
+      .filter((d): d is string => Boolean(d))
+      .map((d) => `${d.toUpperCase()}\\`);
+    const isWin = drives.length > 0;
+    return Array.from(new Set([...roots, '~', ...(isWin ? [...drives, 'C:\\'] : ['/tmp'])]));
   }, [config?.allowedRoots, currentDir]);
 
   const loadDirectory = useCallback(

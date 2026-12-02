@@ -74,6 +74,12 @@ export interface SanitizedConfig {
     monthlyTokenLimit?: number;
     dailyTaskLimit?: number;
   };
+  network?: {
+    enabled: boolean;
+  };
+  clipboard?: {
+    enabled: boolean;
+  };
   audit: {
     enabled: boolean;
     recordReads: boolean;
@@ -112,6 +118,7 @@ export interface SanitizedConfig {
 
 export interface DaemonStatus {
   supported: boolean;
+  backend?: 'launchd' | 'pm2';
   label: string;
   installed: boolean;
   running: boolean;
@@ -188,7 +195,17 @@ export interface ToolDescriptor {
   title: string;
   description: string;
   category:
-    'filesystem' | 'terminal' | 'services' | 'git' | 'mysql' | 'apps' | 'antigravity' | 'system';
+    | 'filesystem'
+    | 'terminal'
+    | 'services'
+    | 'git'
+    | 'mysql'
+    | 'apps'
+    | 'antigravity'
+    | 'network'
+    | 'clipboard'
+    | 'docker'
+    | 'system';
   auditCategory: 'read' | 'write' | 'delete' | 'exec' | 'control';
   params: ToolParamDescriptor[];
 }

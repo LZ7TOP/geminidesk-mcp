@@ -10,6 +10,9 @@ export const TOOL_CATEGORY_LABELS: Record<ToolDescriptor['category'], string> = 
   mysql: 'MySQL',
   apps: '软件',
   antigravity: 'Antigravity',
+  network: '网络',
+  clipboard: '桌面/剪贴板',
+  docker: 'Docker',
   system: '系统',
 };
 

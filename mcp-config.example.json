@@ -48,10 +48,16 @@
     "defaultTimeoutSec": 300,
     "autoApprovePermissions": true,
     "sandbox": false,
-    "activeModel": "gemini-3.1-pro-high",
+    "activeModel": "gemini-4-neon-high",
     "dailyTokenLimit": 500000,
     "monthlyTokenLimit": 10000000,
     "dailyTaskLimit": 100
+  },
+  "network": {
+    "enabled": true
+  },
+  "clipboard": {
+    "enabled": true
   },
   "audit": {
     "enabled": true,
@@ -70,6 +76,9 @@
     "provider": "cloudflared",
     "customPublicUrl": "",
     "cloudflareToken": "",
+    "ngrokAuthToken": "",
+    "ngrokDomain": "",
+    "keepAliveOnRestart": true,
     "autoStartQuickTunnel": false
   },
   "http": {

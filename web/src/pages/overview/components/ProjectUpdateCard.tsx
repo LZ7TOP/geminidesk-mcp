@@ -96,7 +96,7 @@ export function ProjectUpdateCard({
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                 GeminiDesk MCP
               </h3>
-              <Badge tone="info">v1.2.0</Badge>
+              <Badge tone="info">v{updateInfo?.currentVersion || '1.3.0'}</Badge>
               <Badge tone="ok">{toolCount} 个 MCP 工具</Badge>
               <Badge tone="neutral">macOS / Windows / Linux</Badge>
             </div>

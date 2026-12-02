@@ -67,13 +67,23 @@ export function QuickControlCard({
                   : '公网 Cloud MCP 在线'
                 : '仅本机 HTTP 在线'}
             </Badge>
-            <Badge tone={daemon?.running ? 'ok' : daemon && !daemon.supported ? 'info' : 'warn'}>
+            <Badge
+              tone={
+                daemon?.running
+                  ? 'ok'
+                  : daemon && (!daemon.supported || (daemon.backend === 'pm2' && !daemon.installed))
+                    ? 'info'
+                    : 'warn'
+              }
+            >
               <Server className="h-3.5 w-3.5" />
               {daemon?.running
-                ? `守护进程运行中 (PID ${daemon.pid ?? '-'})`
+                ? `${daemon.backend === 'pm2' ? 'PM2 ' : ''}守护运行中 (PID ${daemon.pid ?? '-'})`
                 : daemon && !daemon.supported
                   ? '本机服务运行中'
-                  : '守护进程未运行'}
+                  : daemon?.backend === 'pm2' && !daemon.installed
+                    ? '本机服务运行中 (可安装 PM2 守护)'
+                    : '守护进程未运行'}
             </Badge>
             <Badge tone={config?.http.hasAuthToken ? 'ok' : 'warn'}>
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -115,7 +125,7 @@ export function QuickControlCard({
             )}
             <span>{quickBusy === 'stop' ? '正在关闭...' : '一键关闭公网与任务'}</span>
           </button>
-          {(!daemon || daemon.supported) && (
+          {daemon?.installed && (
             <button
               type="button"
               onClick={onRestartDaemon}

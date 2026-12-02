@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { callTool, formatBytes } from '../../lib/api';
+import { authorizedDownload, callTool, formatBytes } from '../../lib/api';
 import styles from './FilesPage.module.css';
 import type { FileReadResult, FilesPageProps, OutlineSymbol } from './types';
 import { useFilePane } from './hooks/useFilePane';
@@ -157,6 +157,12 @@ export function FilesPage({ config, notify }: FilesPageProps) {
         onToggleSort={pane.toggleSort}
         onDiskUsage={() => void pane.handleDiskUsage()}
         onDeletePaths={(paths) => void pane.handleBatchDelete(paths)}
+        onDownloadFile={(filePath, filename) => {
+          void authorizedDownload(
+            `/api/files/download?path=${encodeURIComponent(filePath)}`,
+            filename,
+          ).catch((err) => notify((err as Error).message, 'err'));
+        }}
       />
 
       <FileEditorModal

@@ -39,9 +39,10 @@ function resolveShellInvocation(
     const shellBin = shellPath?.trim() || process.env.ComSpec || 'cmd.exe';
     const lower = shellBin.toLowerCase();
     if (lower.includes('powershell') || lower.includes('pwsh')) {
+      const utf8Cmd = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; ${command}`;
       return {
         file: shellBin,
-        args: ['-NoProfile', '-NonInteractive', '-Command', command],
+        args: ['-NoProfile', '-NonInteractive', '-Command', utf8Cmd],
       };
     }
     return {

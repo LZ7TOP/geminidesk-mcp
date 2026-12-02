@@ -88,6 +88,12 @@ export interface McpConfig {
     monthlyTokenLimit: number;
     dailyTaskLimit: number;
   };
+  network: {
+    enabled: boolean;
+  };
+  clipboard: {
+    enabled: boolean;
+  };
   audit: {
     enabled: boolean;
     recordReads: boolean;
@@ -529,6 +535,8 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
   const fileMysql = (fileCfg.mysql ?? {}) as Record<string, unknown>;
   const fileApps = (fileCfg.apps ?? {}) as Record<string, unknown>;
   const fileAntigravity = (fileCfg.antigravity ?? {}) as Record<string, unknown>;
+  const fileNetwork = (fileCfg.network ?? {}) as Record<string, unknown>;
+  const fileClipboard = (fileCfg.clipboard ?? {}) as Record<string, unknown>;
   const fileAudit = (fileCfg.audit ?? {}) as Record<string, unknown>;
   const fileUi = (fileCfg.ui ?? {}) as Record<string, unknown>;
   const fileTunnel = (fileCfg.tunnel ?? {}) as Record<string, unknown>;
@@ -786,6 +794,18 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
         typeof fileAntigravity.dailyTaskLimit === 'number' ? fileAntigravity.dailyTaskLimit : 100,
       ),
     },
+    network: {
+      enabled: parseBooleanEnv(
+        process.env.MCP_NETWORK_ENABLED,
+        typeof fileNetwork.enabled === 'boolean' ? fileNetwork.enabled : true,
+      ),
+    },
+    clipboard: {
+      enabled: parseBooleanEnv(
+        process.env.MCP_CLIPBOARD_ENABLED,
+        typeof fileClipboard.enabled === 'boolean' ? fileClipboard.enabled : true,
+      ),
+    },
     audit: {
       enabled: parseBooleanEnv(
         process.env.MCP_AUDIT_ENABLED,
@@ -909,6 +929,8 @@ export interface ConfigPatch {
     presets?: AppShortcutPreset[];
   };
   antigravity?: Partial<McpConfig['antigravity']>;
+  network?: Partial<McpConfig['network']>;
+  clipboard?: Partial<McpConfig['clipboard']>;
   audit?: Partial<McpConfig['audit']>;
   ui?: Partial<McpConfig['ui']>;
   tunnel?: {
@@ -1097,6 +1119,14 @@ export class ConfigStore {
           ? path.resolve(expandHome(patch.antigravity.defaultWorkspace.trim()))
           : this.current.antigravity.defaultWorkspace,
       },
+      network: {
+        ...this.current.network,
+        ...patch.network,
+      },
+      clipboard: {
+        ...this.current.clipboard,
+        ...patch.clipboard,
+      },
       audit: {
         ...this.current.audit,
         ...patch.audit,
@@ -1166,6 +1196,8 @@ export class ConfigStore {
       mysql: this.current.mysql,
       apps: this.current.apps,
       antigravity: this.current.antigravity,
+      network: this.current.network,
+      clipboard: this.current.clipboard,
       audit: this.current.audit,
       ui: this.current.ui,
       tunnel: {
@@ -1216,6 +1248,8 @@ export class ConfigStore {
     const fileMysql = (cfg.mysql ?? {}) as Record<string, unknown>;
     const fileApps = (cfg.apps ?? {}) as Record<string, unknown>;
     const fileAntigravity = (cfg.antigravity ?? {}) as Record<string, unknown>;
+    const fileNetwork = (cfg.network ?? {}) as Record<string, unknown>;
+    const fileClipboard = (cfg.clipboard ?? {}) as Record<string, unknown>;
     const fileAudit = (cfg.audit ?? {}) as Record<string, unknown>;
     const fileUi = (cfg.ui ?? {}) as Record<string, unknown>;
     const fileTunnel = (cfg.tunnel ?? {}) as Record<string, unknown>;
@@ -1343,6 +1377,12 @@ export class ConfigStore {
         ...(typeof fileAntigravity.dailyTaskLimit === 'number' && fileAntigravity.dailyTaskLimit > 0
           ? { dailyTaskLimit: fileAntigravity.dailyTaskLimit }
           : {}),
+      },
+      network: {
+        ...(typeof fileNetwork.enabled === 'boolean' ? { enabled: fileNetwork.enabled } : {}),
+      },
+      clipboard: {
+        ...(typeof fileClipboard.enabled === 'boolean' ? { enabled: fileClipboard.enabled } : {}),
       },
       audit: {
         ...(typeof fileAudit.enabled === 'boolean' ? { enabled: fileAudit.enabled } : {}),
