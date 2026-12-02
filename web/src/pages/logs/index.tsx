@@ -9,6 +9,7 @@ import { LocalLogFilesTab } from './components/LocalLogFilesTab';
 
 export function LogsPage({
   config,
+  onConfigUpdated,
   liveLogs,
   liveConnected,
   livePaused,
@@ -47,7 +48,12 @@ export function LogsPage({
         />
       )}
       {tab === 'audit' && (
-        <AuditRecordsTab config={config} onTotalChange={setAuditTotal} notify={notify} />
+        <AuditRecordsTab
+          config={config}
+          onConfigUpdated={onConfigUpdated}
+          onTotalChange={setAuditTotal}
+          notify={notify}
+        />
       )}
       {tab === 'files' && (
         <LocalLogFilesTab config={config} onCountChange={setFilesCount} notify={notify} />

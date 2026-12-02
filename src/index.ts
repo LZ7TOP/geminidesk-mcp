@@ -2149,6 +2149,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           const limit = Number(url.searchParams.get('limit') ?? '100');
           const sourceParam = url.searchParams.get('source');
           const categoryParam = url.searchParams.get('category');
+          const moduleParam = url.searchParams.get('module') ?? undefined;
           const statusParam = url.searchParams.get('status') ?? 'all';
           const filter = url.searchParams.get('filter') ?? undefined;
           const validCats = new Set(['read', 'write', 'delete', 'exec', 'control']);
@@ -2161,6 +2162,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             limit: Number.isFinite(limit) ? limit : 100,
             source: sourceParam === 'mcp' || sourceParam === 'ui' ? sourceParam : undefined,
             category,
+            module: moduleParam && moduleParam.trim() ? moduleParam.trim() : undefined,
             status: statusParam === 'success' || statusParam === 'error' ? statusParam : 'all',
             filter,
           });

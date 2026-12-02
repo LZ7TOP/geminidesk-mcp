@@ -4,12 +4,42 @@ import type { ConfigStore } from '../config.js';
 
 export type AuditSource = 'mcp' | 'ui';
 export type AuditCategory = 'read' | 'write' | 'delete' | 'exec' | 'control';
+export type AuditModule =
+  | 'filesystem'
+  | 'terminal'
+  | 'services'
+  | 'git'
+  | 'mysql'
+  | 'apps'
+  | 'antigravity'
+  | 'network'
+  | 'clipboard'
+  | 'docker'
+  | 'browser'
+  | 'system';
+
+export function inferAuditModule(action: string): AuditModule {
+  const a = (action || '').toLowerCase();
+  if (a.startsWith('fs_')) return 'filesystem';
+  if (a.startsWith('terminal_')) return 'terminal';
+  if (a.startsWith('services_')) return 'services';
+  if (a.startsWith('git_')) return 'git';
+  if (a.startsWith('mysql_')) return 'mysql';
+  if (a.startsWith('apps_')) return 'apps';
+  if (a.startsWith('antigravity_')) return 'antigravity';
+  if (a.startsWith('net_')) return 'network';
+  if (a.startsWith('clipboard_') || a.startsWith('desktop_')) return 'clipboard';
+  if (a.startsWith('docker_')) return 'docker';
+  if (a.startsWith('browser_')) return 'browser';
+  return 'system';
+}
 
 export interface AuditEntry {
   id: number;
   timestamp: string;
   source: AuditSource;
   category: AuditCategory;
+  module: AuditModule;
   action: string;
   argsSummary: string;
   argsDetail?: string;
@@ -25,6 +55,7 @@ export interface AuditStats {
   avgDurationMs: number;
   byCategory: Record<AuditCategory, number>;
   bySource: Record<AuditSource, number>;
+  byModule: Record<string, number>;
   logFile: {
     path: string;
     exists: boolean;
@@ -83,6 +114,7 @@ export class AuditLogger {
             timestamp: parsed.timestamp,
             source: parsed.source === 'ui' ? 'ui' : 'mcp',
             category: parsed.category ?? 'write',
+            module: parsed.module ?? inferAuditModule(parsed.action),
             action: parsed.action,
             argsSummary: parsed.argsSummary ?? '{}',
             argsDetail: typeof parsed.argsDetail === 'string' ? parsed.argsDetail : undefined,
@@ -137,6 +169,7 @@ export class AuditLogger {
   record(entry: {
     source: AuditSource;
     category: AuditCategory;
+    module?: AuditModule;
     action: string;
     args: unknown;
     success: boolean;
@@ -156,6 +189,7 @@ export class AuditLogger {
       timestamp: new Date().toISOString(),
       source: entry.source,
       category: entry.category,
+      module: entry.module ?? inferAuditModule(entry.action),
       action: entry.action,
       argsSummary: summarizeArgs(entry.args),
       argsDetail: serializeArgsDetail(entry.args),
@@ -178,6 +212,7 @@ export class AuditLogger {
     limit?: number;
     source?: AuditSource;
     category?: AuditCategory;
+    module?: string;
     status?: 'all' | 'success' | 'error';
     filter?: string;
   }): AuditEntry[] {
@@ -187,6 +222,9 @@ export class AuditLogger {
     }
     if (options?.category) {
       items = items.filter((e) => e.category === options.category);
+    }
+    if (options?.module) {
+      items = items.filter((e) => (e.module || inferAuditModule(e.action)) === options.module);
     }
     if (options?.status === 'success') {
       items = items.filter((e) => e.success);
@@ -198,6 +236,7 @@ export class AuditLogger {
       items = items.filter(
         (e) =>
           e.action.toLowerCase().includes(needle) ||
+          (e.module || '').toLowerCase().includes(needle) ||
           e.argsSummary.toLowerCase().includes(needle) ||
           (e.argsDetail?.toLowerCase().includes(needle) ?? false) ||
           (e.error?.toLowerCase().includes(needle) ?? false),
@@ -220,6 +259,7 @@ export class AuditLogger {
       mcp: 0,
       ui: 0,
     };
+    const byModule: Record<string, number> = {};
 
     let successCount = 0;
     let errorCount = 0;
@@ -228,6 +268,8 @@ export class AuditLogger {
     for (const item of this.entries) {
       byCategory[item.category] = (byCategory[item.category] ?? 0) + 1;
       bySource[item.source] = (bySource[item.source] ?? 0) + 1;
+      const mod = item.module || inferAuditModule(item.action);
+      byModule[mod] = (byModule[mod] ?? 0) + 1;
       if (item.success) successCount += 1;
       else errorCount += 1;
       durationSum += item.durationMs;
@@ -251,6 +293,7 @@ export class AuditLogger {
       avgDurationMs: this.entries.length > 0 ? Math.round(durationSum / this.entries.length) : 0,
       byCategory,
       bySource,
+      byModule,
       logFile: {
         path: cfg.logFilePath,
         exists,

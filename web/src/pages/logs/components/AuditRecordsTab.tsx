@@ -14,21 +14,29 @@ import {
   inputCls,
   Select,
 } from '../../../components/ui';
-import { CAT_LABELS } from '../types';
+import { CAT_LABELS, MODULE_LABELS } from '../types';
 
 export interface AuditRecordsTabProps {
   config: SanitizedConfig | null;
+  onConfigUpdated?: (cfg: SanitizedConfig) => void;
   onTotalChange: (total: number | undefined) => void;
   notify: (msg: string, tone?: 'ok' | 'err' | 'info') => void;
 }
 
-export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsTabProps) {
+export function AuditRecordsTab({
+  config,
+  onConfigUpdated,
+  onTotalChange,
+  notify,
+}: AuditRecordsTabProps) {
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [auditStats, setAuditStats] = useState<AuditStats | null>(null);
   const [auditCat, setAuditCat] = useState('');
+  const [auditModule, setAuditModule] = useState('');
   const [auditSrc, setAuditSrc] = useState('');
   const [auditStatus, setAuditStatus] = useState('all');
   const [auditFilter, setAuditFilter] = useState('');
+  const [togglingReads, setTogglingReads] = useState(false);
   const auditFilterDebounced = useDebouncedValue(auditFilter);
   const [selectedAuditId, setSelectedAuditId] = useState<number | null>(null);
 
@@ -43,6 +51,7 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
     try {
       const p = new URLSearchParams({ limit: '150', status: auditStatus });
       if (auditCat) p.set('category', auditCat);
+      if (auditModule) p.set('module', auditModule);
       if (auditSrc) p.set('source', auditSrc);
       if (auditFilterDebounced.trim()) p.set('filter', auditFilterDebounced.trim());
 
@@ -55,7 +64,26 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
     } catch (err) {
       notify((err as Error).message, 'err');
     }
-  }, [auditCat, auditFilterDebounced, auditSrc, auditStatus, notify, onTotalChange]);
+  }, [auditCat, auditFilterDebounced, auditModule, auditSrc, auditStatus, notify, onTotalChange]);
+
+  const toggleRecordReads = async () => {
+    if (!config || togglingReads) return;
+    const nextVal = !config.audit.recordReads;
+    setTogglingReads(true);
+    try {
+      const updated = await apiFetch<{ ok: true; config: SanitizedConfig }>('/api/config', {
+        method: 'PUT',
+        body: JSON.stringify({ audit: { recordReads: nextVal } }),
+      });
+      await apiFetch('/api/config/save', { method: 'POST' });
+      onConfigUpdated?.(updated.config);
+      notify(nextVal ? '已开启只读 MCP 操作审计记录' : '已关闭只读 MCP 操作审计记录', 'ok');
+    } catch (err) {
+      notify((err as Error).message, 'err');
+    } finally {
+      setTogglingReads(false);
+    }
+  };
 
   useEffect(() => {
     void loadAudit();
@@ -89,13 +117,14 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
   return (
     <div className="space-y-4">
       {auditStats && (
-        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 lg:grid-cols-7">
           {[
             { label: '总计记录', value: auditStats.total },
             { label: '写入修改', value: auditStats.byCategory.write },
             { label: '删除清理', value: auditStats.byCategory.delete },
             { label: '终端执行', value: auditStats.byCategory.exec },
             { label: '服务控制', value: auditStats.byCategory.control },
+            { label: '只读查询', value: auditStats.byCategory.read },
             {
               label: '持久化文件',
               value: auditStats.logFile.exists ? formatBytes(auditStats.logFile.sizeBytes) : '0 B',
@@ -114,10 +143,21 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
       <Card className="p-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Select
+            value={auditModule}
+            onChange={setAuditModule}
+            ariaLabel="按 MCP 模块筛选"
+            className="w-36"
+            searchable
+            options={[
+              { value: '', label: '全部 12 模块' },
+              ...Object.entries(MODULE_LABELS).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+          <Select
             value={auditCat}
             onChange={setAuditCat}
             ariaLabel="按操作分类筛选"
-            className="w-32"
+            className="w-28"
             options={[
               { value: '', label: '全部分类' },
               { value: 'write', label: '写入' },
@@ -131,7 +171,7 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
             value={auditSrc}
             onChange={setAuditSrc}
             ariaLabel="按调用来源筛选"
-            className="w-36"
+            className="w-32"
             options={[
               { value: '', label: '全部来源' },
               { value: 'mcp', label: 'MCP 客户端' },
@@ -142,7 +182,7 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
             value={auditStatus}
             onChange={setAuditStatus}
             ariaLabel="按执行状态筛选"
-            className="w-32"
+            className="w-28"
             options={[
               { value: 'all', label: '全部状态' },
               { value: 'success', label: '成功' },
@@ -154,12 +194,26 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
             value={auditFilter}
             onChange={(e) => setAuditFilter(e.target.value)}
             placeholder="筛选动作或参数..."
-            className={`${inputCls} w-44`}
+            className={`${inputCls} w-40`}
           />
           <button type="button" onClick={() => void loadAudit()} className={btnPrimary}>
             <RefreshCw className="h-3.5 w-3.5" />
             <span>刷新</span>
           </button>
+          {config && (
+            <label
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer select-none"
+              title="开启后，只读类 MCP 工具（如浏览器检查、截图、文件读取、网络探测等）也会写入审计日志"
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(config.audit.recordReads)}
+                disabled={togglingReads}
+                onChange={() => void toggleRecordReads()}
+              />
+              <span>记录只读操作</span>
+            </label>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -193,6 +247,7 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
               <tr>
                 <th className="px-3 py-2.5">时间</th>
                 <th className="px-3 py-2.5">来源</th>
+                <th className="px-3 py-2.5">模块</th>
                 <th className="px-3 py-2.5">分类</th>
                 <th className="px-3 py-2.5">操作</th>
                 <th className="px-3 py-2.5">状态</th>
@@ -204,7 +259,7 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {auditEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
                     暂无符合条件的审计记录。
                   </td>
                 </tr>
@@ -220,6 +275,11 @@ export function AuditRecordsTab({ config, onTotalChange, notify }: AuditRecordsT
                     </td>
                     <td className="px-3 py-2">
                       <Badge>{e.source.toUpperCase()}</Badge>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <Badge tone="neutral">
+                        {(e.module && MODULE_LABELS[e.module]) || e.module || '系统'}
+                      </Badge>
                     </td>
                     <td className="px-3 py-2">
                       <Badge tone={e.category === 'delete' ? 'warn' : 'neutral'}>

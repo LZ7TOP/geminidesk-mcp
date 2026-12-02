@@ -3,6 +3,7 @@ import { Eraser, Pause, Play } from 'lucide-react';
 import type { RuntimeLogEntry } from '../../../types';
 import { btnSecondary, Card, inputCls, Select } from '../../../components/ui';
 import styles from '../LogsPage.module.css';
+import { LOG_TAG_LABELS } from '../types';
 
 export interface LiveLogsTabProps {
   liveLogs: RuntimeLogEntry[];
@@ -18,18 +19,36 @@ export function LiveLogsTab({
   onClearLiveLogs,
 }: LiveLogsTabProps) {
   const [levelFilter, setLevelFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
+  const [onlyMcpCalls, setOnlyMcpCalls] = useState(false);
   const [textFilter, setTextFilter] = useState('');
   const [autoScroll, setAutoScroll] = useState(true);
   const liveBoxRef = useRef<HTMLDivElement>(null);
+
+  const tagOptions = useMemo(() => {
+    const seen = new Set<string>(Object.keys(LOG_TAG_LABELS));
+    for (const entry of liveLogs) {
+      if (entry.tag) seen.add(entry.tag);
+    }
+    return [
+      { value: '', label: '全部模块/标签' },
+      ...Array.from(seen).map((tag) => ({
+        value: tag,
+        label: LOG_TAG_LABELS[tag] ? `${LOG_TAG_LABELS[tag]} (${tag})` : tag,
+      })),
+    ];
+  }, [liveLogs]);
 
   const filteredLive = useMemo(() => {
     const q = textFilter.trim().toLowerCase();
     return liveLogs.filter((entry) => {
       if (levelFilter && entry.level !== levelFilter) return false;
+      if (tagFilter && entry.tag !== tagFilter) return false;
+      if (onlyMcpCalls && !entry.message.startsWith('mcp:')) return false;
       if (q && !entry.line.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [levelFilter, liveLogs, textFilter]);
+  }, [levelFilter, liveLogs, onlyMcpCalls, tagFilter, textFilter]);
 
   useEffect(() => {
     if (autoScroll && liveBoxRef.current) {
@@ -45,7 +64,7 @@ export function LiveLogsTab({
             value={levelFilter}
             onChange={setLevelFilter}
             ariaLabel="按日志级别筛选"
-            className="w-32"
+            className="w-28"
             options={[
               { value: '', label: '全部级别' },
               { value: 'info', label: 'INFO' },
@@ -53,13 +72,29 @@ export function LiveLogsTab({
               { value: 'error', label: 'ERROR' },
             ]}
           />
+          <Select
+            value={tagFilter}
+            onChange={setTagFilter}
+            ariaLabel="按模块标签筛选"
+            className="w-44"
+            searchable
+            options={tagOptions}
+          />
           <input
             type="search"
             value={textFilter}
             onChange={(e) => setTextFilter(e.target.value)}
-            placeholder="搜索模块标签或关键字..."
-            className={`${inputCls} w-64`}
+            placeholder="搜索工具名或关键字..."
+            className={`${inputCls} w-52`}
           />
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={onlyMcpCalls}
+              onChange={(e) => setOnlyMcpCalls(e.target.checked)}
+            />
+            <span>仅看 MCP 调用</span>
+          </label>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

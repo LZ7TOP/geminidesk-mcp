@@ -153,6 +153,7 @@ export function App() {
           {view === 'logs' && (
             <LogsPage
               config={app.config}
+              onConfigUpdated={app.setConfig}
               liveLogs={live.liveLogs}
               liveConnected={live.liveConnected}
               livePaused={live.livePaused}

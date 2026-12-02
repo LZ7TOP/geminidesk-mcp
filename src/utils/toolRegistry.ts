@@ -170,6 +170,7 @@ export class ToolRegistry {
         this.audit.record({
           source,
           category: meta.auditCategory,
+          module: meta.category,
           action: meta.name,
           args: rawArgs,
           success: !isErr,
@@ -178,11 +179,14 @@ export class ToolRegistry {
         });
         if (isErr) {
           runtimeLogger.warn(
-            'tool',
-            `${source}:${meta.name} 失败 (${durationMs}ms): ${errText ?? 'unknown'}`,
+            meta.category,
+            `${source}:${meta.name} [${meta.auditCategory}] 失败 (${durationMs}ms): ${errText ?? 'unknown'}`,
           );
-        } else if (meta.auditCategory !== 'read') {
-          runtimeLogger.info('tool', `${source}:${meta.name} 完成 (${durationMs}ms)`);
+        } else if (source === 'mcp' || meta.auditCategory !== 'read') {
+          runtimeLogger.info(
+            meta.category,
+            `${source}:${meta.name} [${meta.auditCategory}] 完成 (${durationMs}ms)`,
+          );
         }
         return result;
       } catch (error) {
@@ -191,13 +195,17 @@ export class ToolRegistry {
         this.audit.record({
           source,
           category: meta.auditCategory,
+          module: meta.category,
           action: meta.name,
           args: rawArgs,
           success: false,
           durationMs,
           error: message,
         });
-        runtimeLogger.error('tool', `${source}:${meta.name} 异常 (${durationMs}ms): ${message}`);
+        runtimeLogger.error(
+          meta.category,
+          `${source}:${meta.name} [${meta.auditCategory}] 异常 (${durationMs}ms): ${message}`,
+        );
         return formatErrorResult(error);
       }
     };

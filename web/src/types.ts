@@ -243,6 +243,7 @@ export interface AuditEntry {
   timestamp: string;
   source: 'mcp' | 'ui';
   category: 'read' | 'write' | 'delete' | 'exec' | 'control';
+  module?: string;
   action: string;
   argsSummary: string;
   argsDetail?: string;
