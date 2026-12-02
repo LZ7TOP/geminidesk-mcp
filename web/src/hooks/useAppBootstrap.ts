@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  apiFetch,
+  callTool,
+  getStoredToken,
+  registerUnauthorizedHandler,
+  setStoredToken,
+} from '../lib/api';
+import type {
+  EnvInfo,
+  QuickStartResult,
+  QuickStartStep,
+  SanitizedConfig,
+  ToolDescriptor,
+} from '../types';
+import type { ToastItem } from '../components/ui';
+
+export function useAppBootstrap(notify: (message: string, tone?: ToastItem['tone']) => void) {
+  const [config, setConfig] = useState<SanitizedConfig | null>(null);
+  const [tools, setTools] = useState<ToolDescriptor[]>([]);
+  const [envInfo, setEnvInfo] = useState<EnvInfo | null>(null);
+  const [online, setOnline] = useState(true);
+  const [quickBusy, setQuickBusy] = useState<'start' | 'stop' | null>(null);
+  const [lastQuickSteps, setLastQuickSteps] = useState<QuickStartStep[]>([]);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authInput, setAuthInput] = useState(getStoredToken());
+  const [sseEpoch, setSseEpoch] = useState(0);
+
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      setOnline(false);
+      setAuthOpen(true);
+    });
+  }, []);
+
+  const bootstrap = useCallback(async () => {
+    try {
+      const [cfgRes, toolsRes] = await Promise.all([
+        apiFetch<{ ok: true; config: SanitizedConfig }>('/api/config'),
+        apiFetch<{ ok: true; tools: ToolDescriptor[] }>('/api/tools'),
+      ]);
+      setConfig(cfgRes.config);
+      setTools(toolsRes.tools);
+      setOnline(true);
+      setSseEpoch((n) => n + 1);
+
+      const env = await callTool<EnvInfo>('terminal_env_info', {}).catch(() => null);
+      if (env) setEnvInfo(env);
+    } catch (err) {
+      setOnline(false);
+      notify((err as Error).message, 'err');
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    void bootstrap();
+  }, [bootstrap]);
+
+  const handleQuickStart = useCallback(async () => {
+    setQuickBusy('start');
+    try {
+      const res = await apiFetch<QuickStartResult>('/api/quick/start', {
+        method: 'POST',
+        body: '{}',
+      });
+      if (res.generatedToken) {
+        setStoredToken(res.generatedToken);
+        setAuthInput(res.generatedToken);
+      }
+      if (res.config) setConfig(res.config);
+      setLastQuickSteps(res.steps || []);
+      notify(
+        res.cloudGemini?.hasPublicHttps
+          ? `全部就绪：${res.cloudGemini.streamableUrl}`
+          : '本地 HTTP 与 MCP 自检已就绪',
+        'ok',
+      );
+    } catch (err) {
+      notify((err as Error).message, 'err');
+    } finally {
+      setQuickBusy(null);
+    }
+  }, [notify]);
+
+  const handleQuickStop = useCallback(async () => {
+    setQuickBusy('stop');
+    try {
+      const res = await apiFetch<{
+        ok: true;
+        killedTerminals: number;
+        closedSessions: number;
+      }>('/api/quick/stop', {
+        method: 'POST',
+        body: '{}',
+      });
+      setLastQuickSteps([]);
+      notify(
+        `已关闭公网隧道，中止终端 ${res.killedTerminals} 个，断开会话 ${res.closedSessions} 个`,
+        'ok',
+      );
+    } catch (err) {
+      notify((err as Error).message, 'err');
+    } finally {
+      setQuickBusy(null);
+    }
+  }, [notify]);
+
+  const submitAuth = useCallback(() => {
+    setStoredToken(authInput.trim());
+    setAuthOpen(false);
+    void bootstrap();
+  }, [authInput, bootstrap]);
+
+  return {
+    config,
+    setConfig,
+    tools,
+    envInfo,
+    online,
+    quickBusy,
+    lastQuickSteps,
+    authOpen,
+    setAuthOpen,
+    authInput,
+    setAuthInput,
+    sseEpoch,
+    bootstrap,
+    handleQuickStart,
+    handleQuickStop,
+    submitAuth,
+  };
+}

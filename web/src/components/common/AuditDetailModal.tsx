@@ -12,8 +12,8 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-react';
-import type { AuditEntry } from '../types';
-import { Badge, Button, ModalDialog } from './ui';
+import type { AuditEntry } from '../../types';
+import { Badge, Button, ModalDialog } from '../ui';
 
 const CATEGORY_LABELS: Record<AuditEntry['category'], string> = {
   read: '只读',

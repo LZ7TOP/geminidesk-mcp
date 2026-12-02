@@ -1,0 +1,184 @@
+/* ============================================================================
+ * Obsidian Prism Exact Optical UI System (aligned 1:1 to RMvdesi/obsidian-prism)
+ * Palettes: obsidian (#09090B/#0E0E11/#669DF6), charcoal (#10100F/#141413/#D97757),
+ *           crystal (#E8EEF6/#F4F7FB/#2563EB), alabaster (#EBE6DC/#F6F4EE/#C25934)
+ * ============================================================================ */
+.prism-studio {
+  --prism-sidebar: #09090b;
+  --prism-canvas: #0e0e11;
+  --prism-surface: #141418;
+  --prism-surface-2: #1c1c22;
+  --prism-border: rgba(218, 228, 255, 0.06);
+  --prism-border-strong: rgba(218, 228, 255, 0.11);
+  --prism-text: #f2f2f5;
+  --prism-text-muted: #c4c4ce;
+  --prism-text-dim: #8a8a98;
+  --prism-accent: #669df6;
+  --prism-accent-soft: rgba(102, 157, 246, 0.14);
+  --prism-glow: radial-gradient(65% 110px at 50% 0%, rgba(102, 157, 246, 0.14), transparent 72%);
+  --prism-code-bg: #08090c;
+  --prism-code-header: #13161e;
+  --prism-bubble-user: rgba(255, 255, 255, 0.055);
+  --prism-keycap-bg: rgba(255, 255, 255, 0.065);
+  --prism-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 12px 32px -8px rgba(0, 0, 0, 0.55);
+  --prism-composer-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px -8px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --prism-effort-track: linear-gradient(90deg, #4285f4, #9b72cb 45%, #ea4335 78%, #fbbc04);
+}
+
+.prism-studio[data-prism-theme='charcoal'] {
+  --prism-sidebar: #10100f;
+  --prism-canvas: #141413;
+  --prism-surface: #1b1a18;
+  --prism-surface-2: #22201d;
+  --prism-border: rgba(245, 240, 230, 0.06);
+  --prism-border-strong: rgba(245, 240, 230, 0.12);
+  --prism-text: #f2efe9;
+  --prism-text-muted: #cec8bc;
+  --prism-text-dim: #a39e93;
+  --prism-accent: #d97757;
+  --prism-accent-soft: rgba(217, 119, 87, 0.16);
+  --prism-glow: radial-gradient(65% 110px at 50% 0%, rgba(217, 119, 87, 0.13), transparent 72%);
+  --prism-code-bg: #0e0d0c;
+  --prism-code-header: #1b1917;
+  --prism-bubble-user: rgba(245, 240, 230, 0.06);
+  --prism-composer-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.45), 0 10px 28px -6px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 248, 236, 0.08);
+  --prism-effort-track: linear-gradient(90deg, #f6bd60, #e59377 50%, #d97757);
+}
+
+.prism-studio[data-prism-theme='crystal'] {
+  --prism-sidebar: #e8eef6;
+  --prism-canvas: #f4f7fb;
+  --prism-surface: #ffffff;
+  --prism-surface-2: #eef3fa;
+  --prism-border: rgba(15, 23, 42, 0.11);
+  --prism-border-strong: rgba(15, 23, 42, 0.16);
+  --prism-text: #0f172a;
+  --prism-text-muted: #334155;
+  --prism-text-dim: #4b5b73;
+  --prism-accent: #2563eb;
+  --prism-accent-soft: rgba(37, 99, 235, 0.11);
+  --prism-glow: radial-gradient(65% 110px at 50% 0%, rgba(37, 99, 235, 0.09), transparent 72%);
+  --prism-code-bg: #0f172a;
+  --prism-code-header: #1e293b;
+  --prism-bubble-user: #eaf1fb;
+  --prism-keycap-bg: rgba(15, 23, 42, 0.06);
+  --prism-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 10px 28px -6px rgba(30, 58, 138, 0.1);
+  --prism-composer-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.07), 0 12px 28px -6px rgba(30, 58, 138, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --prism-effort-track: linear-gradient(90deg, #2563eb, #7c3aed 50%, #ea4335 80%, #d97706);
+}
+
+.prism-studio[data-prism-theme='alabaster'] {
+  --prism-sidebar: #ebe6dc;
+  --prism-canvas: #f6f4ee;
+  --prism-surface: #ffffff;
+  --prism-surface-2: #f1eee6;
+  --prism-border: rgba(42, 32, 20, 0.11);
+  --prism-border-strong: rgba(42, 32, 20, 0.17);
+  --prism-text: #1c1814;
+  --prism-text-muted: #3f3830;
+  --prism-text-dim: #574f45;
+  --prism-accent: #c25934;
+  --prism-accent-soft: rgba(194, 89, 52, 0.12);
+  --prism-glow: radial-gradient(65% 110px at 50% 0%, rgba(194, 89, 52, 0.09), transparent 72%);
+  --prism-code-bg: #1c1814;
+  --prism-code-header: #2a241e;
+  --prism-bubble-user: #efece2;
+  --prism-keycap-bg: rgba(42, 32, 20, 0.07);
+  --prism-shadow: 0 1px 3px rgba(42, 32, 20, 0.07), 0 10px 26px -6px rgba(68, 52, 32, 0.1);
+  --prism-composer-shadow:
+    0 1px 3px rgba(42, 32, 20, 0.08), 0 10px 26px -6px rgba(68, 52, 32, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --prism-effort-track: linear-gradient(90deg, #d97706, #c25934 55%, #9a3412);
+}
+
+.prism-composer-card {
+  position: relative;
+  background: var(--prism-surface);
+  border: 1px solid var(--prism-border-strong);
+  box-shadow: var(--prism-composer-shadow);
+}
+
+.prism-composer-card:focus-within {
+  border-color: color-mix(in srgb, var(--prism-accent) 45%, var(--prism-border-strong));
+}
+
+.prism-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--prism-keycap-bg);
+  border: 1px solid var(--prism-border-strong);
+  color: var(--prism-text-muted);
+  box-shadow: inset 0 -1px 0 var(--prism-border);
+}
+
+@keyframes prism-caret-blink {
+  0%,
+  48% {
+    opacity: 1;
+  }
+  52%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+.prism-stream-caret {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  border-radius: 2px;
+  background: var(--prism-accent);
+  animation: prism-caret-blink 0.9s ease-in-out infinite;
+}
+
+/* Obsidian Prism Spring Choreography */
+@keyframes prism-popover-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.prism-popover-enter {
+  animation: prism-popover-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.prism-sidebar-transition {
+  transition:
+    width 240ms cubic-bezier(0.22, 1.08, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.prism-effort-knob {
+  transition:
+    left 260ms cubic-bezier(0.34, 1.4, 0.64, 1),
+    transform 150ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.prism-effort-fill {
+  transition: width 260ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.prism-effort-pill {
+  transition:
+    transform 260ms cubic-bezier(0.34, 1.4, 0.64, 1),
+    width 260ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}

@@ -1,6 +1,6 @@
 import { ArrowUp, Check, Folder, FolderOpen, History, Loader2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { callTool } from '../lib/api';
+import { callTool } from '../../lib/api';
 
 interface DirEntry {
   name: string;

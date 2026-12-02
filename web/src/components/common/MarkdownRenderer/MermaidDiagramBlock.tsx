@@ -1,174 +1,8 @@
-import DOMPurify from 'dompurify';
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Code2,
-  Copy,
-  Download,
-  GitBranch,
-  Maximize2,
-  X,
-} from 'lucide-react';
-import { marked } from 'marked';
+import { Check, Copy, Download, GitBranch, Maximize2, X } from 'lucide-react';
 import mermaid from 'mermaid';
-import { memo, useEffect, useId, useMemo, useState } from 'react';
+import { memo, useEffect, useId, useState } from 'react';
 
-marked.setOptions({
-  gfm: true,
-  breaks: true,
-});
-
-interface MarkdownSegment {
-  type: 'markdown' | 'code' | 'mermaid';
-  content: string;
-  lang?: string;
-  closed?: boolean;
-}
-
-function splitMarkdownSegments(raw: string): MarkdownSegment[] {
-  if (!raw) return [];
-  const lines = raw.split(/\r?\n/);
-  const segments: MarkdownSegment[] = [];
-  let mdBuf: string[] = [];
-  let inFence = false;
-  let fenceLang = '';
-  let fenceBuf: string[] = [];
-
-  const flushMd = () => {
-    if (mdBuf.length > 0) {
-      segments.push({ type: 'markdown', content: mdBuf.join('\n') });
-      mdBuf = [];
-    }
-  };
-
-  for (const line of lines) {
-    const fenceMatch = line.match(/^```([a-zA-Z0-9_+-]*)\s*$/);
-    if (!inFence && fenceMatch) {
-      flushMd();
-      inFence = true;
-      fenceLang = (fenceMatch[1] || '').toLowerCase();
-      fenceBuf = [];
-      continue;
-    }
-    if (inFence && /^```\s*$/.test(line)) {
-      const code = fenceBuf.join('\n');
-      segments.push({
-        type: fenceLang === 'mermaid' ? 'mermaid' : 'code',
-        lang: fenceLang || 'text',
-        content: code,
-        closed: true,
-      });
-      inFence = false;
-      fenceLang = '';
-      fenceBuf = [];
-      continue;
-    }
-    if (inFence) {
-      fenceBuf.push(line);
-    } else {
-      mdBuf.push(line);
-    }
-  }
-
-  if (inFence) {
-    segments.push({
-      type: fenceLang === 'mermaid' ? 'mermaid' : 'code',
-      lang: fenceLang || 'text',
-      content: fenceBuf.join('\n'),
-      closed: false,
-    });
-  } else {
-    flushMd();
-  }
-
-  return segments;
-}
-
-const PrismCodeBlock = memo(function PrismCodeBlock({
-  code,
-  lang,
-}: {
-  code: string;
-  lang: string;
-}) {
-  const [copied, setCopied] = useState(false);
-  const lineCount = useMemo(() => (code ? code.split('\n').length : 0), [code]);
-  const [folded, setFolded] = useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // ignore
-    }
-  };
-
-  return (
-    <div
-      className="my-3 overflow-hidden rounded-xl border"
-      style={{
-        borderColor: 'var(--prism-border-strong)',
-        background: 'var(--prism-code-bg)',
-      }}
-    >
-      <div
-        className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px]"
-        style={{
-          background: 'var(--prism-code-header)',
-          borderColor: 'rgba(255,255,255,0.08)',
-          color: '#94a3b8',
-        }}
-      >
-        <div className="flex items-center gap-2">
-          <Code2 className="h-3.5 w-3.5 text-indigo-400" />
-          <span className="font-mono font-semibold uppercase tracking-wide text-slate-200">
-            {lang || 'text'}
-          </span>
-          <span className="text-[10px] text-slate-500">{lineCount} 行</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {lineCount >= 24 && (
-            <button
-              type="button"
-              onClick={() => setFolded((f) => !f)}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-slate-300 transition hover:bg-white/10"
-            >
-              {folded ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-              {folded ? '展开' : '折叠'}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-slate-300 transition hover:bg-white/10"
-          >
-            {copied ? (
-              <>
-                <Check className="h-3 w-3 text-emerald-400" />
-                <span className="text-emerald-400">已复制</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-3 w-3" />
-                <span>复制</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-      {!folded && (
-        <pre className="m-0 overflow-x-auto p-3.5 font-mono text-[12px] leading-relaxed text-slate-100">
-          <code>{code}</code>
-        </pre>
-      )}
-    </div>
-  );
-});
-
-const MermaidDiagramBlock = memo(function MermaidDiagramBlock({
+export const MermaidDiagramBlock = memo(function MermaidDiagramBlock({
   code,
   isDark,
   closed,
@@ -185,9 +19,7 @@ const MermaidDiagramBlock = memo(function MermaidDiagramBlock({
   const [zoomOpen, setZoomOpen] = useState(false);
 
   useEffect(() => {
-    if (!closed || !code.trim()) {
-      return;
-    }
+    if (!closed || !code.trim()) return;
     let cancelled = false;
 
     const renderDiagram = async () => {
@@ -261,10 +93,7 @@ const MermaidDiagramBlock = memo(function MermaidDiagramBlock({
     <>
       <div
         className="my-3 overflow-hidden rounded-xl border"
-        style={{
-          borderColor: 'var(--prism-border-strong)',
-          background: 'var(--prism-surface)',
-        }}
+        style={{ borderColor: 'var(--prism-border-strong)', background: 'var(--prism-surface)' }}
       >
         <div
           className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px]"
@@ -306,7 +135,6 @@ const MermaidDiagramBlock = memo(function MermaidDiagramBlock({
                 <button
                   type="button"
                   onClick={() => setZoomOpen(true)}
-                  title="全屏放大查看"
                   className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition hover:opacity-80"
                   style={{ color: 'var(--prism-text-muted)' }}
                 >
@@ -316,7 +144,6 @@ const MermaidDiagramBlock = memo(function MermaidDiagramBlock({
                 <button
                   type="button"
                   onClick={handleDownloadSvg}
-                  title="导出 SVG"
                   className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition hover:opacity-80"
                   style={{ color: 'var(--prism-text-muted)' }}
                 >
@@ -426,44 +253,5 @@ const MermaidDiagramBlock = memo(function MermaidDiagramBlock({
         </div>
       )}
     </>
-  );
-});
-
-export const MarkdownRenderer = memo(function MarkdownRenderer({
-  content,
-  isDark = true,
-  isStreaming = false,
-}: {
-  content: string;
-  isDark?: boolean;
-  isStreaming?: boolean;
-}) {
-  const segments = useMemo(() => splitMarkdownSegments(content), [content]);
-
-  return (
-    <div className="prism-prose">
-      {segments.map((seg, idx) => {
-        if (seg.type === 'mermaid') {
-          return (
-            <MermaidDiagramBlock
-              key={`mmd-${idx}`}
-              code={seg.content}
-              isDark={isDark}
-              closed={Boolean(seg.closed)}
-            />
-          );
-        }
-        if (seg.type === 'code') {
-          return (
-            <PrismCodeBlock key={`code-${idx}`} code={seg.content} lang={seg.lang || 'text'} />
-          );
-        }
-        const html = DOMPurify.sanitize(marked.parse(seg.content, { async: false }) as string, {
-          ADD_ATTR: ['target', 'rel'],
-        });
-        return <div key={`md-${idx}`} dangerouslySetInnerHTML={{ __html: html }} />;
-      })}
-      {isStreaming && <span className="prism-stream-caret" aria-hidden="true" />}
-    </div>
   );
 });

@@ -1,0 +1,268 @@
+import React from 'react';
+import { History, Loader2, MessageSquare, Minimize2, Plus, Search } from 'lucide-react';
+import type { ConversationItem, TaskSummary } from '../types';
+import { formatDuration, formatNumber, formatRelTime } from '../utils';
+
+export interface ConversationSidebarProps {
+  collapsed: boolean;
+  leftTab: 'conversations' | 'history';
+  onChangeTab: (tab: 'conversations' | 'history') => void;
+  conversations: ConversationItem[];
+  filteredConversations: ConversationItem[];
+  loadingConvs: boolean;
+  convSearch: string;
+  onConvSearchChange: (q: string) => void;
+  linkedConvId: string | null;
+  compressingId: string | null;
+  tasks: TaskSummary[];
+  onStartNew: () => void;
+  onSelectConversation: (conv: ConversationItem) => void;
+  onCompressConversation: (convId: string) => void;
+  onOpenHistoryTask: (taskId: string) => void;
+}
+
+export function ConversationSidebar({
+  collapsed,
+  leftTab,
+  onChangeTab,
+  conversations,
+  filteredConversations,
+  loadingConvs,
+  convSearch,
+  onConvSearchChange,
+  linkedConvId,
+  compressingId,
+  tasks,
+  onStartNew,
+  onSelectConversation,
+  onCompressConversation,
+  onOpenHistoryTask,
+}: ConversationSidebarProps) {
+  return (
+    <aside
+      className={`prism-sidebar-transition hidden shrink-0 flex-col border-r md:flex ${
+        collapsed ? 'w-0 overflow-hidden border-r-0 opacity-0' : 'w-68 opacity-100 xl:w-76'
+      }`}
+      style={{
+        background: 'var(--prism-sidebar)',
+        borderColor: 'var(--prism-border)',
+      }}
+    >
+      <div
+        className="flex items-center justify-between gap-1.5 border-b p-2"
+        style={{ borderColor: 'var(--prism-border)' }}
+      >
+        <div
+          className="grid flex-1 grid-cols-2 rounded-lg p-0.5 text-[11px] font-medium"
+          style={{ background: 'var(--prism-surface-2)' }}
+        >
+          <button
+            type="button"
+            onClick={() => onChangeTab('conversations')}
+            className="flex items-center justify-center gap-1 rounded-md py-1 transition"
+            style={{
+              background: leftTab === 'conversations' ? 'var(--prism-surface)' : 'transparent',
+              color: leftTab === 'conversations' ? 'var(--prism-text)' : 'var(--prism-text-muted)',
+            }}
+          >
+            <MessageSquare className="h-3 w-3" />
+            会话 ({conversations.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeTab('history')}
+            className="flex items-center justify-center gap-1 rounded-md py-1 transition"
+            style={{
+              background: leftTab === 'history' ? 'var(--prism-surface)' : 'transparent',
+              color: leftTab === 'history' ? 'var(--prism-text)' : 'var(--prism-text-muted)',
+            }}
+          >
+            <History className="h-3 w-3" />
+            记录 ({tasks.length})
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={onStartNew}
+          title="开启新对话"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition hover:opacity-85"
+          style={{
+            borderColor: 'var(--prism-border-strong)',
+            background: 'var(--prism-accent-soft)',
+            color: 'var(--prism-accent)',
+          }}
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {leftTab === 'conversations' ? (
+        <>
+          <div className="p-2 pb-1">
+            <div
+              className="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
+              style={{
+                borderColor: 'var(--prism-border)',
+                background: 'var(--prism-surface)',
+              }}
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--prism-text-dim)' }} />
+              <input
+                value={convSearch}
+                onChange={(e) => onConvSearchChange(e.target.value)}
+                placeholder="搜索历史会话…"
+                className="w-full bg-transparent text-xs outline-none"
+                style={{ color: 'var(--prism-text)' }}
+              />
+            </div>
+          </div>
+          <div className="flex-1 space-y-1 overflow-y-auto p-2 pt-1">
+            {loadingConvs && conversations.length === 0 ? (
+              <div
+                className="flex items-center justify-center gap-2 py-8 text-xs"
+                style={{ color: 'var(--prism-text-dim)' }}
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                加载会话列表…
+              </div>
+            ) : (
+              filteredConversations.map((c) => {
+                const isLinked = linkedConvId === c.id;
+                const occTone =
+                  c.occupancyPercent >= 80
+                    ? '#f43f5e'
+                    : c.occupancyPercent >= 50
+                      ? '#f59e0b'
+                      : 'var(--prism-accent)';
+                return (
+                  <div
+                    key={c.id}
+                    onClick={() => onSelectConversation(c)}
+                    className="group relative cursor-pointer rounded-xl border px-2.5 py-2 transition"
+                    style={{
+                      borderColor: isLinked ? 'var(--prism-accent)' : 'transparent',
+                      background: isLinked ? 'var(--prism-accent-soft)' : 'transparent',
+                    }}
+                  >
+                    {isLinked && (
+                      <span
+                        className="absolute left-0 top-2.5 bottom-2.5 w-0.5 rounded-full"
+                        style={{ background: 'var(--prism-accent)' }}
+                      />
+                    )}
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="truncate text-[12px] font-medium">{c.title}</span>
+                      <span
+                        className="shrink-0 font-mono text-[10px]"
+                        style={{ color: 'var(--prism-text-dim)' }}
+                      >
+                        {formatRelTime(c.lastModifiedTime)}
+                      </span>
+                    </div>
+                    <div
+                      className="mt-1 flex items-center justify-between gap-1.5 text-[10.5px]"
+                      style={{ color: 'var(--prism-text-dim)' }}
+                    >
+                      <span className="truncate font-mono">
+                        {c.workspace ? c.workspace.split('/').pop() : '默认'} · {c.stepCount}步
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCompressConversation(c.id);
+                        }}
+                        disabled={compressingId === c.id}
+                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] opacity-0 transition group-hover:opacity-100"
+                        style={{
+                          background: 'var(--prism-surface-2)',
+                          color: 'var(--prism-text-muted)',
+                        }}
+                        title="压缩上下文"
+                      >
+                        {compressingId === c.id ? (
+                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                        ) : (
+                          <Minimize2 className="h-2.5 w-2.5" />
+                        )}
+                        压缩
+                      </button>
+                    </div>
+                    <div
+                      className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full"
+                      style={{ background: 'var(--prism-surface-2)' }}
+                    >
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${Math.max(2, c.occupancyPercent)}%`,
+                          background: occTone,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+            {!loadingConvs && !filteredConversations.length && (
+              <div className="py-10 text-center text-xs" style={{ color: 'var(--prism-text-dim)' }}>
+                暂无匹配的本地会话
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="flex-1 space-y-1 overflow-y-auto p-2">
+          {tasks.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => onOpenHistoryTask(t.id)}
+              className="w-full rounded-xl border p-2.5 text-left transition hover:opacity-90"
+              style={{
+                borderColor: 'var(--prism-border)',
+                background: 'var(--prism-surface)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                <span
+                  className="flex items-center gap-1.5 font-mono"
+                  style={{ color: 'var(--prism-text-muted)' }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{
+                      background:
+                        t.status === 'completed'
+                          ? '#10b981'
+                          : t.status === 'running'
+                            ? '#6366f1'
+                            : '#f43f5e',
+                    }}
+                  />
+                  {t.model}
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: 'var(--prism-text-dim)' }}>
+                  {formatDuration(t.durationMs)}
+                </span>
+              </div>
+              <div className="mt-1 line-clamp-2 text-xs">{t.prompt}</div>
+              <div
+                className="mt-1 flex items-center justify-between font-mono text-[10px]"
+                style={{ color: 'var(--prism-text-dim)' }}
+              >
+                <span>{formatNumber(t.totalTokens)} tok</span>
+                <span>{t.tokensPerSec} tok/s</span>
+              </div>
+            </button>
+          ))}
+          {!tasks.length && (
+            <div className="py-10 text-center text-xs" style={{ color: 'var(--prism-text-dim)' }}>
+              暂无本次启动后的任务记录
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}
