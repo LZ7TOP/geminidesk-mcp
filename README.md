@@ -6,20 +6,21 @@
 
 **专为 Gemini（网页端 / 桌面端）与通用 AI Agent 打造的跨平台本地系统管理 MCP 服务端与可视化控制台**
 
-<sub>Cross-platform local system management MCP server & visual web console for Gemini and AI agents — 54 tools, 3 transports, 7 workspaces.</sub>
+<sub>Cross-platform local system management MCP server & visual web console for Gemini and AI agents — 63 tools, 3 transports, 8 workspaces, Antigravity Studio.</sub>
 
 <br/>
 
+[![Version](https://img.shields.io/badge/Release-v1.3.0-6366F1)](https://github.com/LZ7TOP/geminidesk-mcp/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=000)](https://react.dev/)
 [![MCP SDK](https://img.shields.io/badge/MCP_SDK-1.24-4F46E5?logo=modelcontextprotocol&logoColor=white)](https://modelcontextprotocol.io)
-[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-59-4F46E5)](#全部-59-个-mcp-工具一览)
+[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-63-4F46E5)](#全部-63-个-mcp-工具一览)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux-0EA5E9)](#跨平台能力对比)
 [![License](https://img.shields.io/badge/License-MIT-10B981)](./LICENSE)
 [![GitHub](https://img.shields.io/badge/Repo-LZ7TOP%2Fgeminidesk--mcp-181717?logo=github&logoColor=white)](https://github.com/LZ7TOP/geminidesk-mcp)
 
-[核心亮点](#核心亮点) · [控制台一览](#web-控制台-7-大工作区) · [为什么选择](#为什么选择-geminidesk-mcp) · [系统架构](#系统架构) · [快速开始](#完整使用步骤) · [客户端接入](#客户端接入指南) · [工具清单](#全部-59-个-mcp-工具一览) · [安全模型](#安全模型) · [配置](#配置cli-参数与环境变量) · [FAQ](#常见问题-faq)
+[核心亮点](#核心亮点) · [控制台一览](#web-控制台-8-大工作区) · [为什么选择](#为什么选择-geminidesk-mcp) · [系统架构](#系统架构) · [快速开始](#完整使用步骤) · [客户端接入](#客户端接入指南) · [工具清单](#全部-63-个-mcp-工具一览) · [安全模型](#安全模型) · [配置](#配置cli-参数与环境变量) · [FAQ](#常见问题-faq)
 
 </div>
 
@@ -27,10 +28,11 @@
 
 ## 核心亮点
 
-- **专为 Gemini 与现代 AI Agent 设计**：原生兼容 **stdio**、**Streamable HTTP (`/mcp`)** 与 **Legacy SSE (`/sse` + `/messages`)** 三种 MCP 传输协议，内置 **Cloudflare HTTPS 公网隧道一键启动**与双协议自检，让网页端 Gemini 安全、低延迟地直接操作本机项目与服务。
-- **59 个开箱即用的本地系统与 AI 联动工具**：涵盖 AI 代码大纲与精确行号编辑（21）、终端命令与环境探测（2）、系统服务 / 进程 / 端口控制（9）、Git 仓库操作（6）、MySQL 多档案查询与备份（6）、常用软件探测与自定义预设（4）、日志文件与安全审计（6），以及 **Antigravity 模型联动桥接（5）**——支持网页端 Gemini 直接指挥本机 Antigravity（`agy`）模型执行编码、重构与调试任务。
+- **专为 Gemini 与现代 AI Agent 设计**：原生兼容 **stdio**、**Streamable HTTP (`/mcp`)** 与 **Legacy SSE (`/sse` + `/messages`)** 三种 MCP 传输协议；内置**独立常驻保活公网隧道（重启不更换 MCP 地址）**，同时支持 **Cloudflare Tunnel（Quick / Zero Trust）**、**ngrok 静态域名** 与 **Tailscale Funnel**，一键启动与双协议自检。
+- **63 个开箱即用的本地系统与 AI 联动工具**：涵盖 AI 代码大纲与精确行号编辑（21）、终端命令与环境探测（2）、系统服务 / 进程 / 端口控制（9）、Git 仓库操作（6）、MySQL 多档案查询与备份（6）、常用软件探测与自定义预设（4）、日志文件与安全审计（6），以及 **Antigravity 模型联动桥接（9）**——支持网页端 Gemini 直接指挥本机 Antigravity（`agy`）模型执行编码、重构、调试、切换官方模型、读取与压缩历史会话及更新 CLI。
+- **全新 Antigravity 模型协同工作台（Obsidian Prism 风格）**：独立一屏无溢出协同界面，支持 4 套光学配色主题、官方品牌图标、流式 Markdown & Mermaid 流程图渲染、实时思考与工具执行时间线、多轮连续对话、CLI + IDE 双库历史读取与内联重命名、动态上下文水位与一键压缩、回复折叠，以及 MCP / 控制台调用记录持久化与详情弹窗。
 - **macOS / Windows 10+ / Linux 全平台原生适配**：自动切换各平台底层实现（`launchctl` / `Get-Service` / `systemctl`、`lsof` / `netstat`、`zip` / PowerShell `Compress-Archive`、`brew` / `winget`），一套代码三端无缝运行。
-- **现代化 7 大工作区 Web 控制台**：基于 **React 19 + Vite 8 + Tailwind CSS 4 + xterm.js 6** 构建，提供四字精简侧边栏、交互式面包屑导航、可搜索自定义下拉框、完整不截断的操作审计详情弹窗、可视化软件配置页、多标签流式终端、`Cmd+K` 全局命令面板与三态深浅主题，桌面与移动端自适应。
+- **现代化 8 大工作区模块化 Web 控制台**：基于 **React 19 + Vite 8 + Tailwind CSS 4 + xterm.js 6** 构建，全面按页面拆分模块化架构（`pages/` + `layouts/` + `components/ui/`），内置项目检查更新与一键更新、交互式面包屑、`Cmd+K` 全局命令面板与三态深浅主题。
 - **默认安全、隐私防泄漏**：`full` / `restricted` 双权限模式、路径黑白名单 + realpath 校验、危险命令正则拦截、Bearer / X-API-Key 鉴权与分类审计日志；仓库内不含任何硬编码个人路径、账号密码或密钥，用户配置仅保存在本机 `mcp-config.json`（已 `.gitignore`），修改后约 1 秒跨进程热重载。
 
 <picture>
@@ -42,7 +44,7 @@
 
 ---
 
-## Web 控制台 7 大工作区
+## Web 控制台 8 大工作区
 
 |                                                      系统总览                                                       |                                                                           文件管理                                                                            |
 | :-----------------------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------------------------------------------------------------------------: |
@@ -95,15 +97,19 @@
   <img src="./docs/screenshots/mobile-nav.webp" width="300" alt="移动端 · 抽屉导航" />
 </p>
 
-### Antigravity 模型联动桥接（5 个）
+### Antigravity 模型联动桥接（9 个）
 
-| 工具                      | 说明                                                                                                                                   |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `antigravity_status`      | 检测本机 `agy` CLI 路径、版本、配置策略与运行中任务数                                                                                  |
-| `antigravity_run_task`    | 指挥本机 Antigravity 模型执行编码/修改/调试任务（支持 `--print`、`--add-dir`、`--continue`、`--conversation`、自动权限及后台异步模式） |
-| `antigravity_get_task`    | 查询指定 Antigravity 任务的实时状态、耗时与完整输出                                                                                    |
-| `antigravity_list_tasks`  | 查看近期派发给 Antigravity 的任务列表与执行摘要                                                                                        |
-| `antigravity_cancel_task` | 中止正在运行中的 Antigravity 任务进程                                                                                                  |
+| 工具                                | 说明                                                                                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `antigravity_status`                | 检测本机 `agy` CLI 路径、版本、官方可用模型、实时额度与重置倒计时、Token 用量及输出速度统计                                            |
+| `antigravity_switch_model`          | 快速切换 Antigravity 协同使用的官方目标模型，并同步保存到配置文件                                                                      |
+| `antigravity_list_conversations`    | 合并读取本机 CLI 与桌面 IDE 历史对话列表，展示工作区、步数、估算 Token 与上下文占用率                                                  |
+| `antigravity_compress_conversation` | 一键压缩指定长对话，生成高密度上下文交接摘要，并计算压缩前后 Token 释放比例                                                            |
+| `antigravity_run_task`              | 指挥本机 Antigravity 模型执行编码/修改/调试任务（支持 `--print`、`--add-dir`、`--continue`、`--conversation`、自动权限及后台异步模式） |
+| `antigravity_get_task`              | 查询指定 Antigravity 任务的实时状态、官方 Token 用量、输出速度、思考/工具步骤与完整输出                                                |
+| `antigravity_list_tasks`            | 查看近期通过 MCP 或 Web 控制台派发给 Antigravity 的持久化任务列表、来源标识（`mcp` / `web`）与执行摘要                                 |
+| `antigravity_cancel_task`           | 中止正在运行中的 Antigravity 任务进程                                                                                                  |
+| `antigravity_update`                | 检查并一键更新本机 Antigravity CLI（`agy update`），返回更新前后版本号与输出日志                                                       |
 
 </details>
 
@@ -320,10 +326,10 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 
 ---
 
-## 全部 59 个 MCP 工具一览
+## 全部 63 个 MCP 工具一览
 
 <details>
-<summary>点击展开完整工具清单（按 8 大模块分类）</summary>
+<summary>点击展开完整工具清单（按 9 大模块分类，含 54 个基础系统工具 + 9 个 Antigravity 模型联动工具）</summary>
 
 ### 文件系统与 AI 代码导航（21 个）
 
@@ -486,8 +492,11 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 | 方法          | 路径                                                                                           | 说明                                                                                                           |
 | ------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `GET`         | `/health`                                                                                      | 公开健康检查：版本、传输端点、会话数、公网地址、权限模式                                                       |
-| `GET`         | `/api/tools`                                                                                   | 列出 54 个工具的描述符（名称、分类、参数 Schema、默认值）                                                      |
+| `GET`         | `/api/tools`                                                                                   | 列出 63 个工具的描述符（名称、分类、参数 Schema、默认值）                                                      |
 | `POST`        | `/api/tools/:name`                                                                             | 调用任意工具，Body 为参数 JSON，返回 `{ ok, data, durationMs }`                                                |
+| `GET`         | `/api/antigravity/official`                                                                    | 获取官方 Antigravity 模型列表、实时额度重置倒计时、输出速度与遥测统计                                          |
+| `GET\|POST`   | `/api/antigravity/conversations`、`/conversations/:id`、`/conversations/:id/rename`            | 合并读取 CLI / IDE 本地历史对话列表与多轮详情，支持持久化自定义会话标题                                        |
+| `POST`        | `/api/antigravity/stream`、`/api/antigravity/cancel`                                           | Antigravity SSE 流式对话（`start` / `init` / `delta` / `done`），支持多轮续聊与实时中止                        |
 | `POST`        | `/api/terminal/stream`                                                                         | 流式执行终端命令（`command` / `cwd` / `shell` / `timeoutMs`），SSE 事件：`start` → `chunk`×N → `end` / `error` |
 | `POST`        | `/api/terminal/kill`                                                                           | 按 `runId` 中止运行中的终端命令                                                                                |
 | `GET`         | `/api/logs/stream`                                                                             | 运行日志 SSE 流：首帧 `snapshot`，后续 `log`，15s 心跳；`DELETE` 清空缓冲区                                    |
@@ -547,7 +556,7 @@ node scripts/capture-screenshots.mjs --base-url http://127.0.0.1:3100
 │   ├── config.ts               # 配置加载、跨平台可执行文件探测、ConfigStore 热更新与监听
 │   ├── index.ts                # stdio / Streamable HTTP / Legacy SSE 入口、REST API 与 Daemon CLI
 │   ├── server.ts               # McpServer 与 ToolRegistry 装配工厂
-│   ├── tools/                  # 8 个工具模块，共注册 54 个 MCP 工具
+│   ├── tools/                  # 9 个工具模块，共注册 63 个 MCP 工具
 │   │   ├── filesystem.ts       # 文件读写、代码大纲、行号编辑、高速搜索与磁盘统计（21）
 │   │   ├── terminal.ts         # 终端执行与系统环境探测（2）
 │   │   ├── services.ts         # 跨平台系统服务、进程、端口与开发服务控制（9）
@@ -555,17 +564,23 @@ node scripts/capture-screenshots.mjs --base-url http://127.0.0.1:3100
 │   │   ├── mysql.ts            # MySQL 多档案查询、表结构查看与备份（6）
 │   │   ├── apps.ts             # 本机工具 / 应用探测与自定义快捷预设（4）
 │   │   ├── logs.ts             # 本地日志文件扫描与批量清理（2）
-│   │   └── system.ts           # 运行时策略热更新与操作审计日志（4）
-│   └── utils/                  # 审计持久化、代码大纲、守护服务、流式执行、实时日志、安全校验与隧道管理
+│   │   ├── system.ts           # 运行时策略热更新与操作审计日志（4）
+│   │   └── antigravity.ts      # Antigravity 模型协同、多轮历史、压缩与 CLI 管理（9）
+│   └── utils/                  # 审计持久化、代码大纲、守护服务、流式执行、实时日志、安全校验、常驻隧道与自动更新
 ├── web/
 │   ├── index.html              # Web 控制台入口
 │   ├── public/favicon.svg      # 品牌 SVG Logo
 │   └── src/
-│       ├── App.tsx             # 四字侧边栏、头部面包屑、全局一键总控、Cmd+K 与实时日志订阅
-│       ├── components/         # ui.tsx (BrandLogo / Button / ModalDialog) · Select.tsx · AuditDetailModal.tsx
+│       ├── App.tsx             # 顶层布局编排与 8 大工作区路由
+│       ├── assets/             # 官方品牌图标等静态资源
+│       ├── layouts/            # AppSidebar / AppHeader / MobileNavDrawer / AuthModal / CommandPaletteModal
+│       ├── hooks/              # useTheme / useAppBootstrap / useLiveLogsSse
+│       ├── components/
+│       │   ├── ui/             # Button / Card / Badge / CopyBox / ModalDialog / SegmentedTabs / ToastHost
+│       │   └── common/         # Select / AuditDetailModal / FolderPickerModal / MarkdownRenderer
 │       ├── lib/                # API 封装、SSE 流消费、防抖 Hook
 │       ├── styles/app.css      # Tailwind CSS 4 主题变量与全站自定义细滚动条
-│       └── views/              # 7 大工作区视图（Overview / Files / Terminal / Ops / Logs / Config / Settings）
+│       └── pages/              # 8 大模块化工作区（overview / files / terminal / antigravity / ops / logs / config / settings）
 ├── docs/screenshots/           # README 使用的控制台截图（WebP，由脚本自动生成）
 ├── scripts/
 │   └── capture-screenshots.mjs # 零依赖 CDP 截图采集脚本（自动脱敏 + 演示数据）
