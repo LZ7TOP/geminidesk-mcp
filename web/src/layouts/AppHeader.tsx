@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Home,
   Loader2,
+  Lock,
   Menu,
   Moon,
   Power,
@@ -27,6 +28,8 @@ export interface AppHeaderProps {
   onQuickStop: () => void;
   onCycleTheme: () => void;
   onRefresh: () => void;
+  consoleGateEnabled?: boolean;
+  onLockConsole?: () => void;
   onSelectView?: (view: ViewKey) => void;
 }
 
@@ -41,6 +44,8 @@ export function AppHeader({
   onQuickStop,
   onCycleTheme,
   onRefresh,
+  consoleGateEnabled,
+  onLockConsole,
 }: AppHeaderProps) {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 px-4 backdrop-blur-md">
@@ -125,6 +130,17 @@ export function AppHeader({
         <button type="button" onClick={onRefresh} title="刷新工作台数据" className={btnSecondary}>
           <RefreshCw className="h-3.5 w-3.5" />
         </button>
+        {consoleGateEnabled && onLockConsole && (
+          <button
+            type="button"
+            onClick={onLockConsole}
+            title="立即锁定控制台（需重新验证通行密钥或密码）"
+            className={btnSecondary}
+          >
+            <Lock className="h-3.5 w-3.5 text-indigo-500" />
+            <span className="hidden md:inline">锁屏</span>
+          </button>
+        )}
       </div>
     </header>
   );

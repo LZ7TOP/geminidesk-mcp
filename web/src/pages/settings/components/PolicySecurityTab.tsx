@@ -21,6 +21,7 @@ import {
   inputCls,
   Select,
 } from '../../../components/ui';
+import { ConsoleAuthCard } from './ConsoleAuthCard';
 
 interface SecurityStatusSnapshot {
   activeMcpSessions: number;
@@ -207,6 +208,8 @@ export function PolicySecurityTab({ config, onConfigUpdated, notify }: PolicySec
 
   return (
     <div className="space-y-4">
+      <ConsoleAuthCard notify={notify} />
+
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">

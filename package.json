@@ -56,6 +56,8 @@
     "daemon:restart": "node dist/index.js daemon restart",
     "daemon:rebuild": "npm run build && node dist/index.js daemon restart",
     "daemon:logs": "node dist/index.js daemon logs",
+    "console-auth:status": "node dist/index.js console-auth status",
+    "console-auth:reset": "node dist/index.js console-auth reset",
     "docs:screenshots": "node scripts/capture-screenshots.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
     "format": "prettier --write .",

@@ -44,8 +44,12 @@ export class ApiError extends Error {
 }
 
 let unauthorizedHandler: (() => void) | null = null;
+let consoleLockedHandler: (() => void) | null = null;
 export function registerUnauthorizedHandler(fn: () => void): void {
   unauthorizedHandler = fn;
+}
+export function registerConsoleLockedHandler(fn: () => void): void {
+  consoleLockedHandler = fn;
 }
 
 export async function apiFetch<T = Record<string, unknown>>(
@@ -63,8 +67,18 @@ export async function apiFetch<T = Record<string, unknown>>(
 
   const res = await fetch(url, { ...options, headers });
   if (res.status === 401) {
+    let payload: { consoleLocked?: boolean; error?: string } | null = null;
+    try {
+      payload = (await res.json()) as { consoleLocked?: boolean; error?: string };
+    } catch {
+      payload = null;
+    }
+    if (payload?.consoleLocked) {
+      consoleLockedHandler?.();
+      throw new ApiError(payload.error || '控制台已锁定，请先通过安全验证', 401, payload);
+    }
     unauthorizedHandler?.();
-    throw new ApiError('需要 Bearer Token 鉴权', 401);
+    throw new ApiError(payload?.error || '需要 Bearer Token 鉴权', 401, payload ?? undefined);
   }
 
   const data = (await res.json()) as { ok?: boolean; error?: string } & T;

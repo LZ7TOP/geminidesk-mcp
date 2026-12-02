@@ -9,6 +9,7 @@ import {
   AppSidebar,
   AuthModal,
   CommandPaletteModal,
+  ConsoleLockScreen,
   MobileNavDrawer,
   NAV_ITEMS,
 } from './layouts';
@@ -51,6 +52,31 @@ export function App() {
 
   const currentNav = NAV_ITEMS.find((n) => n.key === view) || NAV_ITEMS[0];
 
+  if (app.checkingConsoleAuth) {
+    return (
+      <div className="flex h-dvh w-full items-center justify-center bg-[var(--surface-bg)] text-xs text-slate-400">
+        正在检查控制台安全门禁状态…
+      </div>
+    );
+  }
+
+  if (app.consoleStatus?.locked) {
+    return (
+      <>
+        <ConsoleLockScreen
+          status={app.consoleStatus}
+          onUnlocked={() => {
+            void app.bootstrap();
+          }}
+        />
+        <ToastHost
+          toasts={toasts}
+          onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+        />
+      </>
+    );
+  }
+
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-[var(--surface-bg)] text-[var(--text-main)]">
       <AppSidebar
@@ -78,6 +104,8 @@ export function App() {
           onQuickStop={() => void app.handleQuickStop()}
           onCycleTheme={cycleTheme}
           onRefresh={() => void app.bootstrap()}
+          consoleGateEnabled={Boolean(app.consoleStatus?.enabled)}
+          onLockConsole={() => void app.lockConsole()}
         />
 
         <MobileNavDrawer

@@ -4,9 +4,11 @@ import {
   apiFetch,
   callTool,
   getStoredToken,
+  registerConsoleLockedHandler,
   registerUnauthorizedHandler,
   setStoredToken,
 } from '../lib/api';
+import type { ConsoleAuthStatus } from '../layouts/ConsoleLockScreen';
 import type {
   EnvInfo,
   QuickStartResult,
@@ -27,15 +29,38 @@ export function useAppBootstrap(notify: (message: string, tone?: ToastItem['tone
   const [authInput, setAuthInput] = useState(getStoredToken());
   const [generatingToken, setGeneratingToken] = useState(false);
   const [sseEpoch, setSseEpoch] = useState(0);
+  const [consoleStatus, setConsoleStatus] = useState<ConsoleAuthStatus | null>(null);
+  const [checkingConsoleAuth, setCheckingConsoleAuth] = useState(true);
+
+  const refreshConsoleStatus = useCallback(async (): Promise<ConsoleAuthStatus | null> => {
+    try {
+      const status = await apiFetch<{ ok: true } & ConsoleAuthStatus>('/api/console-auth/status');
+      setConsoleStatus(status);
+      return status;
+    } catch {
+      return null;
+    } finally {
+      setCheckingConsoleAuth(false);
+    }
+  }, []);
 
   useEffect(() => {
     registerUnauthorizedHandler(() => {
       setOnline(false);
       setAuthOpen(true);
     });
-  }, []);
+    registerConsoleLockedHandler(() => {
+      setOnline(false);
+      void refreshConsoleStatus();
+    });
+  }, [refreshConsoleStatus]);
 
   const bootstrap = useCallback(async () => {
+    const status = await refreshConsoleStatus();
+    if (status?.locked) {
+      setOnline(false);
+      return;
+    }
     try {
       const [cfgRes, toolsRes] = await Promise.all([
         apiFetch<{ ok: true; config: SanitizedConfig }>('/api/config'),
@@ -52,7 +77,17 @@ export function useAppBootstrap(notify: (message: string, tone?: ToastItem['tone
       setOnline(false);
       notify((err as Error).message, 'err');
     }
-  }, [notify]);
+  }, [notify, refreshConsoleStatus]);
+
+  const lockConsole = useCallback(async () => {
+    try {
+      await apiFetch('/api/console-auth/logout', { method: 'POST', body: '{}' });
+      await refreshConsoleStatus();
+      notify('控制台已锁定', 'info');
+    } catch (err) {
+      notify((err as Error).message, 'err');
+    }
+  }, [notify, refreshConsoleStatus]);
 
   useEffect(() => {
     void bootstrap();
@@ -172,6 +207,10 @@ export function useAppBootstrap(notify: (message: string, tone?: ToastItem['tone
     generatingToken,
     generateAndApplyToken,
     sseEpoch,
+    consoleStatus,
+    checkingConsoleAuth,
+    refreshConsoleStatus,
+    lockConsole,
     bootstrap,
     handleQuickStart,
     handleQuickStop,

@@ -44,7 +44,12 @@ import {
   resolveAuthorizedPath,
 } from './utils/security.js';
 import { TunnelManager } from './utils/tunnel.js';
+import { ConsoleAuthManager, extractRpId } from './utils/consoleAuth.js';
+import { OAuthManager } from './utils/oauth.js';
 import { applyProjectUpdate, checkProjectUpdate } from './utils/updater.js';
+
+const oauthManager = new OAuthManager();
+const consoleAuth = new ConsoleAuthManager();
 
 const MAX_JSON_BODY_BYTES = 24 * 1024 * 1024;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -60,6 +65,7 @@ const STATIC_MIME_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.ico': 'image/x-icon',
   '.json': 'application/json; charset=utf-8',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
@@ -67,6 +73,14 @@ const STATIC_MIME_TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.map': 'application/json; charset=utf-8',
 };
+
+const PUBLIC_ICON_PATHS = new Set([
+  '/favicon.ico',
+  '/favicon.svg',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+]);
 
 async function resolvePublicFile(relativePath: string): Promise<string | null> {
   const safeRel = relativePath.replace(/^\/+/, '');
@@ -171,7 +185,7 @@ function sendJsonRpcError(
   });
 }
 
-function readJsonBody(req: IncomingMessage): Promise<unknown> {
+function readRawBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
@@ -187,20 +201,46 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
     });
 
     req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8').trim();
-      if (!raw) {
-        resolve(undefined);
-        return;
-      }
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(new Error('Invalid JSON body'));
-      }
+      resolve(Buffer.concat(chunks).toString('utf8'));
     });
 
     req.on('error', (err) => reject(err));
   });
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const raw = (await readRawBody(req)).trim();
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error('Invalid JSON body');
+  }
+}
+
+async function readFormOrJsonBody(req: IncomingMessage): Promise<Record<string, string>> {
+  const raw = (await readRawBody(req)).trim();
+  if (!raw) return {};
+  const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+  if (contentType.includes('application/json') || raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string') out[k] = v;
+        else if (v !== undefined && v !== null) out[k] = String(v);
+      }
+      return out;
+    } catch {
+      throw new Error('Invalid JSON body');
+    }
+  }
+  const params = new URLSearchParams(raw);
+  const out: Record<string, string> = {};
+  for (const [k, v] of params.entries()) {
+    out[k] = v;
+  }
+  return out;
 }
 
 function safeCompareTokens(provided: string, expected: string): boolean {
@@ -216,7 +256,11 @@ function verifyAuthToken(req: IncomingMessage, url: URL, cfg: McpConfig): boolea
 
   const authHeader = req.headers.authorization;
   if (authHeader?.startsWith('Bearer ')) {
-    if (safeCompareTokens(authHeader.slice('Bearer '.length).trim(), expectedToken)) {
+    const bearer = authHeader.slice('Bearer '.length).trim();
+    if (
+      safeCompareTokens(bearer, expectedToken) ||
+      oauthManager.verifyAccessToken(bearer, expectedToken)
+    ) {
       return true;
     }
   }
@@ -235,6 +279,24 @@ function verifyAuthToken(req: IncomingMessage, url: URL, cfg: McpConfig): boolea
   }
 
   return false;
+}
+
+function resolveRequestOrigin(req: IncomingMessage, cfg: McpConfig): string {
+  const rawProto = req.headers['x-forwarded-proto'];
+  const forwardedProto = (Array.isArray(rawProto) ? rawProto[0] : rawProto)
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+  const cfVisitor = typeof req.headers['cf-visitor'] === 'string' ? req.headers['cf-visitor'] : '';
+  const isHttps =
+    forwardedProto === 'https' ||
+    cfVisitor.includes('"scheme":"https"') ||
+    (!isDirectLocalLoopback(req) && /^https:\/\//i.test(cfg.tunnel.customPublicUrl || ''));
+  const rawHost = req.headers['x-forwarded-host'] || req.headers.host;
+  const host =
+    (Array.isArray(rawHost) ? rawHost[0] : rawHost)?.split(',')[0]?.trim() ||
+    `${cfg.http.host}:${cfg.http.port}`;
+  return `${isHttps ? 'https' : 'http'}://${host}`;
 }
 
 function isDirectLocalLoopback(req: IncomingMessage): boolean {
@@ -321,6 +383,24 @@ function verifyAuthOrReject(
     return true;
   }
 
+  const origin = resolveRequestOrigin(req, cfg);
+  const wwwAuthenticate = `Bearer realm="geminidesk-mcp", resource_metadata="${origin}/.well-known/oauth-protected-resource"`;
+
+  // Unauthenticated HEAD discovery probes (e.g. Gemini OAuth metadata discovery) should receive
+  // 401 + WWW-Authenticate without burning rate-limit attempts when no credentials were presented.
+  const hasAnyCredential =
+    Boolean(req.headers.authorization) ||
+    Boolean(req.headers['x-api-key']) ||
+    Boolean(url.searchParams.get('token'));
+  if (req.method === 'HEAD' && !hasAnyCredential) {
+    res.writeHead(401, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'WWW-Authenticate': wwwAuthenticate,
+    });
+    res.end();
+    return false;
+  }
+
   const fail = authRateLimiter.recordFailure(clientIp);
   runtimeLogger.warn(
     'auth',
@@ -350,7 +430,7 @@ function verifyAuthOrReject(
 
   res.writeHead(401, {
     'Content-Type': 'application/json; charset=utf-8',
-    'WWW-Authenticate': 'Bearer',
+    'WWW-Authenticate': wwwAuthenticate,
   });
   res.end(
     JSON.stringify(
@@ -455,6 +535,27 @@ async function handleDaemonCli(argv: string[]): Promise<boolean> {
   throw new Error(
     `Unknown daemon subcommand "${sub}". Use: install | uninstall | status | restart | logs.`,
   );
+}
+
+function handleConsoleAuthCli(argv: string[]): boolean {
+  if (argv[0] !== 'console-auth') return false;
+  const sub = argv[1] ?? 'status';
+  if (sub === 'status') {
+    console.log(JSON.stringify(consoleAuth.getManageView(), null, 2));
+    return true;
+  }
+  if (sub === 'reset') {
+    consoleAuth.resetAll();
+    console.log(
+      JSON.stringify(
+        { ok: true, message: 'Console auth (passkeys, password, TOTP) reset.' },
+        null,
+        2,
+      ),
+    );
+    return true;
+  }
+  throw new Error(`Unknown console-auth subcommand "${sub}". Use: status | reset.`);
 }
 
 async function startStdioServer(configStore: ConfigStore, audit: AuditLogger): Promise<void> {
@@ -574,14 +675,189 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         return;
       }
 
-      // OAuth / Resource metadata probe compatibility for web MCP clients
-      if (req.method === 'GET' && url.pathname.startsWith('/.well-known/')) {
-        sendJson(res, 404, {
-          error: 'OAuth not required',
-          authModes: cfg.http.authToken
-            ? ['bearer', 'x-api-key', ...(cfg.http.allowQueryToken ? ['query-token'] : [])]
-            : ['none'],
+      // OAuth 2.1 Discovery & Authorization Server endpoints (RFC 9728 / RFC 8414 / RFC 7591 / RFC 9207)
+      if (
+        req.method === 'GET' &&
+        (url.pathname === '/.well-known/oauth-protected-resource' ||
+          url.pathname.startsWith('/.well-known/oauth-protected-resource/'))
+      ) {
+        const origin = resolveRequestOrigin(req, cfg);
+        const subPath =
+          url.pathname.slice('/.well-known/oauth-protected-resource'.length) || '/mcp';
+        sendJson(res, 200, oauthManager.getProtectedResourceMetadata(origin, subPath));
+        return;
+      }
+
+      if (
+        req.method === 'GET' &&
+        (url.pathname === '/.well-known/oauth-authorization-server' ||
+          url.pathname.startsWith('/.well-known/oauth-authorization-server/') ||
+          url.pathname === '/.well-known/openid-configuration')
+      ) {
+        const origin = resolveRequestOrigin(req, cfg);
+        sendJson(res, 200, oauthManager.getAuthorizationServerMetadata(origin));
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/oauth/register') {
+        const body = (await readJsonBody(req)) as Record<string, unknown> | undefined;
+        const result = oauthManager.registerClient(body && typeof body === 'object' ? body : {});
+        sendJson(res, result.status, result.payload);
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/oauth/authorize') {
+        if (!cfg.http.authToken) {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(
+            'Server authToken must be configured on localhost (http://127.0.0.1:3000) before remote OAuth is allowed.',
+          );
+          return;
+        }
+        const origin = resolveRequestOrigin(req, cfg);
+        const created = oauthManager.createPendingAuthTx({
+          clientId: url.searchParams.get('client_id') ?? '',
+          redirectUri: url.searchParams.get('redirect_uri') ?? '',
+          responseType: url.searchParams.get('response_type') ?? '',
+          state: url.searchParams.get('state') ?? undefined,
+          scope: url.searchParams.get('scope') ?? undefined,
+          resource: url.searchParams.get('resource') ?? undefined,
+          codeChallenge: url.searchParams.get('code_challenge') ?? undefined,
+          codeChallengeMethod: url.searchParams.get('code_challenge_method') ?? undefined,
+          origin,
         });
+        if (!created.ok) {
+          sendJson(res, 400, { error: created.error, error_description: created.description });
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(oauthManager.renderAuthorizePage(created.tx));
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/oauth/authorize') {
+        const lockState = authRateLimiter.checkLocked(clientIp);
+        if (lockState.locked) {
+          res.writeHead(429, {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Retry-After': String(lockState.retryAfterSec),
+          });
+          res.end(`认证失败次数过多，请 ${lockState.retryAfterSec} 秒后再试`);
+          return;
+        }
+        const form = await readFormOrJsonBody(req);
+        const txId = form.tx ?? '';
+        const action = form.action ?? 'approve';
+        const tx = oauthManager.getPendingTx(txId);
+        if (!tx) {
+          sendJson(res, 400, {
+            error: 'invalid_request',
+            error_description: 'Authorization session expired or invalid.',
+          });
+          return;
+        }
+
+        if (action === 'deny') {
+          oauthManager.consumePendingTx(txId);
+          const target = new URL(tx.redirectUri);
+          target.searchParams.set('error', 'access_denied');
+          if (tx.state) target.searchParams.set('state', tx.state);
+          target.searchParams.set('iss', tx.origin);
+          res.writeHead(302, { Location: target.toString(), 'Cache-Control': 'no-store' });
+          res.end();
+          return;
+        }
+
+        const submittedToken = (form.auth_token ?? '').trim();
+        if (
+          !cfg.http.authToken ||
+          !submittedToken ||
+          !safeCompareTokens(submittedToken, cfg.http.authToken)
+        ) {
+          const fail = authRateLimiter.recordFailure(clientIp);
+          runtimeLogger.warn(
+            'auth',
+            `OAuth 授权页 Token 验证失败 (IP=${clientIp}, 剩余尝试=${fail.remainingAttempts})`,
+          );
+          res.writeHead(fail.locked ? 429 : 200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.end(
+            oauthManager.renderAuthorizePage(
+              tx,
+              fail.locked
+                ? `连续失败次数过多，请 ${fail.retryAfterSec} 秒后再试`
+                : `Bearer Token 不正确（还剩 ${fail.remainingAttempts} 次尝试）`,
+            ),
+          );
+          return;
+        }
+
+        authRateLimiter.recordSuccess(clientIp);
+        const issued = oauthManager.consumePendingTxAndIssueCode(txId);
+        if (!issued) {
+          sendJson(res, 400, {
+            error: 'invalid_request',
+            error_description: 'Authorization session expired.',
+          });
+          return;
+        }
+        const target = new URL(issued.tx.redirectUri);
+        target.searchParams.set('code', issued.code);
+        if (issued.tx.state) target.searchParams.set('state', issued.tx.state);
+        target.searchParams.set('iss', issued.tx.origin);
+        res.writeHead(302, { Location: target.toString(), 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/oauth/token') {
+        const body = await readFormOrJsonBody(req);
+        let clientId = body.client_id;
+        let clientSecret = body.client_secret;
+        const authHeader = req.headers.authorization;
+        if (authHeader?.startsWith('Basic ')) {
+          try {
+            const decoded = Buffer.from(
+              authHeader.slice('Basic '.length).trim(),
+              'base64',
+            ).toString('utf8');
+            const colonIdx = decoded.indexOf(':');
+            if (colonIdx >= 0) {
+              clientId = decodeURIComponent(decoded.slice(0, colonIdx));
+              clientSecret = decodeURIComponent(decoded.slice(colonIdx + 1));
+            }
+          } catch {
+            // ignore malformed Basic header
+          }
+        }
+        const result = oauthManager.exchangeToken({
+          grantType: body.grant_type ?? '',
+          code: body.code,
+          redirectUri: body.redirect_uri,
+          codeVerifier: body.code_verifier,
+          refreshToken: body.refresh_token,
+          clientId,
+          clientSecret,
+          masterToken: cfg.http.authToken,
+        });
+        if (!res.headersSent) {
+          res.writeHead(result.status, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            Pragma: 'no-cache',
+          });
+          res.end(JSON.stringify(result.payload));
+        }
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname.startsWith('/.well-known/')) {
+        sendJson(res, 404, { error: 'Not Found' });
         return;
       }
 
@@ -616,6 +892,16 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             error: err instanceof Error ? err.message : String(err),
           });
         }
+        return;
+      }
+
+      // Public brand icons (allowed even when ui.localOnly=true so remote MCP clients/browsers can display the logo)
+      if (req.method === 'GET' && PUBLIC_ICON_PATHS.has(url.pathname)) {
+        const rel = url.pathname.slice(1);
+        const ext = path.extname(rel).toLowerCase();
+        const mime = STATIC_MIME_TYPES[ext] ?? 'application/octet-stream';
+        const served = await serveStaticFile(res, rel, mime);
+        if (!served) res.writeHead(404).end();
         return;
       }
 
@@ -668,6 +954,132 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           });
           return;
         }
+
+        // Pre-lock Console Gate endpoints (status, login, passkey challenge, logout)
+        const requestOrigin = resolveRequestOrigin(req, cfg);
+        const requestIsHttps = requestOrigin.startsWith('https://');
+        const requestRpId = extractRpId(
+          (Array.isArray(req.headers['x-forwarded-host'])
+            ? req.headers['x-forwarded-host'][0]
+            : req.headers['x-forwarded-host']) || req.headers.host,
+        );
+
+        if (req.method === 'GET' && url.pathname === '/api/console-auth/status') {
+          sendJson(res, 200, {
+            ok: true,
+            ...consoleAuth.getPublicStatus(req, isLoopback),
+            rpId: requestRpId,
+          });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/console-auth/logout') {
+          consoleAuth.clearSessionCookie(res, requestIsHttps);
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/console-auth/login/password') {
+          const lockState = authRateLimiter.checkLocked(clientIp);
+          if (lockState.locked) {
+            sendJson(res, 429, {
+              ok: false,
+              error: `认证失败次数过多，请 ${lockState.retryAfterSec} 秒后再试`,
+            });
+            return;
+          }
+          const body = ((await readJsonBody(req)) ?? {}) as {
+            password?: string;
+            totpCode?: string;
+          };
+          const verified = consoleAuth.verifyPasswordAndTotp(body.password, body.totpCode);
+          if (!verified.ok || !verified.via) {
+            const fail = authRateLimiter.recordFailure(clientIp);
+            runtimeLogger.warn(
+              'auth',
+              `控制台密码/TOTP验证失败 (IP=${clientIp}, 剩余尝试=${fail.remainingAttempts})`,
+            );
+            sendJson(res, fail.locked ? 429 : 401, {
+              ok: false,
+              error: fail.locked
+                ? `连续失败次数过多，请 ${fail.retryAfterSec} 秒后再试`
+                : `${verified.error}（还剩 ${fail.remainingAttempts} 次尝试）`,
+            });
+            return;
+          }
+          authRateLimiter.recordSuccess(clientIp);
+          const expiresAt = consoleAuth.issueSessionCookie(res, verified.via, requestIsHttps);
+          sendJson(res, 200, {
+            ok: true,
+            via: verified.via,
+            sessionExpiresAt: expiresAt,
+            status: consoleAuth.getPublicStatus(req, isLoopback),
+          });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/console-auth/login/passkey/options') {
+          try {
+            const options = consoleAuth.createPasskeyLoginOptions(requestRpId, requestOrigin);
+            sendJson(res, 200, { ok: true, options });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/console-auth/login/passkey/verify') {
+          const lockState = authRateLimiter.checkLocked(clientIp);
+          if (lockState.locked) {
+            sendJson(res, 429, {
+              ok: false,
+              error: `认证失败次数过多，请 ${lockState.retryAfterSec} 秒后再试`,
+            });
+            return;
+          }
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as Record<string, unknown>;
+            const used = consoleAuth.verifyPasskeyLogin(body, requestOrigin, requestRpId);
+            authRateLimiter.recordSuccess(clientIp);
+            const expiresAt = consoleAuth.issueSessionCookie(res, 'passkey', requestIsHttps);
+            runtimeLogger.info('auth', `控制台通行密钥登录成功: ${used.name} (IP=${clientIp})`);
+            sendJson(res, 200, {
+              ok: true,
+              via: 'passkey',
+              passkeyName: used.name,
+              sessionExpiresAt: expiresAt,
+            });
+          } catch (err) {
+            const fail = authRateLimiter.recordFailure(clientIp);
+            runtimeLogger.warn(
+              'auth',
+              `控制台通行密钥验证失败 (IP=${clientIp}, 剩余尝试=${fail.remainingAttempts})`,
+            );
+            sendJson(res, fail.locked ? 429 : 401, {
+              ok: false,
+              error: fail.locked
+                ? `连续失败次数过多，请 ${fail.retryAfterSec} 秒后再试`
+                : err instanceof Error
+                  ? err.message
+                  : String(err),
+            });
+          }
+          return;
+        }
+
+        // Enforce Console Security Gate on ALL remaining /api/* endpoints before any config/tool access
+        if (!consoleAuth.isRequestUnlocked(req, isLoopback)) {
+          sendJson(res, 401, {
+            ok: false,
+            consoleLocked: true,
+            error: '控制台已启用安全锁，请先通过通行密钥或控制台密码验证',
+          });
+          return;
+        }
+
         if (req.method === 'GET' && url.pathname === '/api/auth/status') {
           sendJson(res, 200, {
             ok: true,
@@ -1181,6 +1593,8 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             configStore.update({ http: { authToken: newToken } });
             configStore.saveToFile();
           }
+          consoleAuth.revokeAllSessions();
+          consoleAuth.clearSessionCookie(res, requestIsHttps);
           let tunnelStopped = false;
           if (body.stopTunnel) {
             await tunnelManager.stop().catch(() => {});
@@ -1211,6 +1625,150 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             tunnelStopped,
             config: configStore.getSanitized(),
           });
+          return;
+        }
+
+        // Authenticated Console Auth management endpoints
+        if (req.method === 'GET' && url.pathname === '/api/console-auth/manage') {
+          sendJson(res, 200, { ok: true, manage: consoleAuth.getManageView(), rpId: requestRpId });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/console-auth/password') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as { password?: string | null };
+            consoleAuth.setPassword(body.password ? String(body.password) : null);
+            if (body.password) {
+              consoleAuth.issueSessionCookie(res, 'password', requestIsHttps);
+            }
+            audit.record({
+              source: 'ui',
+              category: 'control',
+              action: body.password ? 'console_auth.set_password' : 'console_auth.clear_password',
+              args: {},
+              success: true,
+              durationMs: 1,
+            });
+            sendJson(res, 200, { ok: true, manage: consoleAuth.getManageView() });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/console-auth/totp/setup') {
+          const body = ((await readJsonBody(req)) ?? {}) as { label?: string };
+          const setup = consoleAuth.setupTotp(body.label || requestRpId);
+          sendJson(res, 200, { ok: true, ...setup });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/console-auth/totp/verify') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as { setupId?: string; code?: string };
+            consoleAuth.enableTotp(body.setupId ?? '', body.code ?? '');
+            consoleAuth.issueSessionCookie(res, 'password+totp', requestIsHttps);
+            audit.record({
+              source: 'ui',
+              category: 'control',
+              action: 'console_auth.enable_totp',
+              args: {},
+              success: true,
+              durationMs: 1,
+            });
+            sendJson(res, 200, { ok: true, manage: consoleAuth.getManageView() });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'DELETE' && url.pathname === '/api/console-auth/totp') {
+          consoleAuth.disableTotp();
+          sendJson(res, 200, { ok: true, manage: consoleAuth.getManageView() });
+          return;
+        }
+
+        if (
+          req.method === 'POST' &&
+          url.pathname === '/api/console-auth/passkey/register/options'
+        ) {
+          const body = ((await readJsonBody(req)) ?? {}) as { name?: string };
+          const options = consoleAuth.createPasskeyRegisterOptions(
+            requestRpId,
+            requestOrigin,
+            body.name,
+          );
+          sendJson(res, 200, { ok: true, options });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/console-auth/passkey/register/verify') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as Record<string, unknown>;
+            const record = consoleAuth.verifyPasskeyRegister(body, requestOrigin, requestRpId);
+            consoleAuth.issueSessionCookie(res, 'passkey', requestIsHttps);
+            audit.record({
+              source: 'ui',
+              category: 'control',
+              action: 'console_auth.register_passkey',
+              args: { name: record.name, alg: record.alg },
+              success: true,
+              durationMs: 1,
+            });
+            sendJson(res, 200, { ok: true, passkey: record, manage: consoleAuth.getManageView() });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'DELETE' && url.pathname.startsWith('/api/console-auth/passkey/')) {
+          const id = decodeURIComponent(url.pathname.slice('/api/console-auth/passkey/'.length));
+          const removed = consoleAuth.deletePasskey(id);
+          if (!removed) {
+            sendJson(res, 404, { ok: false, error: '未找到指定通行密钥' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, manage: consoleAuth.getManageView() });
+          return;
+        }
+
+        if (req.method === 'PUT' && url.pathname === '/api/console-auth/policy') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as {
+              enabled?: boolean;
+              requireOnLocalhost?: boolean;
+              requireMfa?: boolean;
+              sessionTtlHours?: number;
+            };
+            consoleAuth.updatePolicy(body);
+            if (body.enabled) {
+              consoleAuth.issueSessionCookie(res, 'password', requestIsHttps);
+            }
+            sendJson(res, 200, { ok: true, manage: consoleAuth.getManageView() });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/console-auth/revoke-sessions') {
+          consoleAuth.revokeAllSessions();
+          consoleAuth.clearSessionCookie(res, requestIsHttps);
+          sendJson(res, 200, { ok: true });
           return;
         }
 
@@ -2156,6 +2714,12 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         return;
       }
 
+      if (req.method === 'HEAD') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end();
+        return;
+      }
+
       if (cfg.http.stateless) {
         if (req.method !== 'POST') {
           sendJsonRpcError(res, 405, -32000, 'Method not allowed in stateless mode.');
@@ -2359,6 +2923,9 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (await handleDaemonCli(argv)) {
+    return;
+  }
+  if (handleConsoleAuthCli(argv)) {
     return;
   }
 

@@ -13,7 +13,7 @@ export function useLiveLogsSse(
   const liveAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (livePaused) {
+    if (sseEpoch <= 0 || livePaused) {
       liveAbortRef.current?.abort();
       setLiveConnected(false);
       return;
