@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { resolveExecutable, type ConfigStore } from '../config.js';
@@ -29,11 +30,18 @@ const CLI_PROBES: Array<{
   { name: 'brew', versionArgs: ['--version'], fallbacks: ['/opt/homebrew/bin/brew'] },
   { name: 'node', versionArgs: ['-v'] },
   { name: 'npm', versionArgs: ['-v'] },
-  { name: 'python3', versionArgs: ['--version'] },
+  { name: process.platform === 'win32' ? 'python' : 'python3', versionArgs: ['--version'] },
   { name: 'psql', versionArgs: ['--version'] },
   { name: 'nginx', versionArgs: ['-v'] },
   { name: 'pm2', versionArgs: ['-v'] },
   { name: 'rg', versionArgs: ['--version'] },
+  { name: 'cloudflared', versionArgs: ['--version'] },
+  ...(process.platform === 'win32'
+    ? [
+        { name: 'winget', versionArgs: ['--version'] },
+        { name: 'pwsh', versionArgs: ['--version'] },
+      ]
+    : []),
 ];
 
 export function registerAppTools(
@@ -96,6 +104,27 @@ export function registerAppTools(
             .filter((name) => name.endsWith('.app'))
             .map((name) => name.replace(/\.app$/, ''))
             .sort((a, b) => a.localeCompare(b));
+        } else if (includeMacApps && process.platform === 'win32') {
+          const startMenuDirs = [
+            process.env.ProgramData
+              ? path.join(process.env.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+              : '',
+            process.env.APPDATA
+              ? path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+              : '',
+          ].filter(Boolean);
+          const found = new Set<string>();
+          for (const dir of startMenuDirs) {
+            const entries = await fs.readdir(dir).catch(() => []);
+            for (const entry of entries) {
+              if (entry.endsWith('.lnk')) {
+                found.add(entry.replace(/\.lnk$/i, ''));
+              } else if (!entry.startsWith('.')) {
+                found.add(entry);
+              }
+            }
+          }
+          desktopApps = Array.from(found).sort((a, b) => a.localeCompare(b));
         }
 
         return formatJsonResult({
@@ -168,13 +197,21 @@ export function registerAppTools(
           config,
         );
 
-        // Include common macOS binary paths so Homebrew/MySQL CLIs work even in restricted GUI PATH
-        const extraPath = '/opt/homebrew/bin:/usr/local/bin:/usr/local/mysql/bin';
-        const mergedPath = process.env.PATH ? `${process.env.PATH}:${extraPath}` : extraPath;
+        // On POSIX, include common binary paths so Homebrew/MySQL CLIs work even in restricted GUI PATH
+        let execEnv: Record<string, string> | undefined;
+        if (process.platform !== 'win32') {
+          const extraPath = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/local/mysql/bin'].join(
+            path.delimiter,
+          );
+          const mergedPath = process.env.PATH
+            ? `${process.env.PATH}${path.delimiter}${extraPath}`
+            : extraPath;
+          execEnv = { PATH: mergedPath };
+        }
 
         const res = await runShellCommand(preset.command, {
           cwd: effectiveCwd,
-          env: { PATH: mergedPath },
+          env: execEnv,
           timeoutMs: config.terminal.timeoutMs,
           maxOutputBytes: config.terminal.maxOutputBytes,
         });

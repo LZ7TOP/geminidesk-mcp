@@ -5,7 +5,7 @@ import type { McpConfig } from '../config.js';
 
 export function expandUserPath(inputPath: string): string {
   if (inputPath === '~') return os.homedir();
-  if (inputPath.startsWith('~/')) {
+  if (inputPath.startsWith('~/') || inputPath.startsWith('~\\')) {
     return path.join(os.homedir(), inputPath.slice(2));
   }
   return inputPath;

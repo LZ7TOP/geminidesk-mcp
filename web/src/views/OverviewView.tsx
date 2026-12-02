@@ -90,7 +90,8 @@ export function OverviewView({
       setCloudGemini(eRes.cloudGemini);
       setRecentAudit(aRes.entries || []);
 
-      const disk = await callTool<DiskUsageResult>('fs_disk_usage', { path: '/' }).catch(
+      const diskTarget = config?.allowedRoots?.[0] || '.';
+      const disk = await callTool<DiskUsageResult>('fs_disk_usage', { path: diskTarget }).catch(
         () => null,
       );
       if (disk?.partition) {

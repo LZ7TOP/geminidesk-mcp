@@ -116,9 +116,14 @@ export function registerLogTools(
         const config = configStore.get();
         assertFeatureEnabled(config.filesystem.read, 'filesystem.read');
 
-        const rawDirs = directory
-          ? [directory]
-          : [path.dirname(config.audit.logFilePath), path.join(os.homedir(), 'Library', 'Logs')];
+        const defaultLogDirs =
+          process.platform === 'win32'
+            ? [path.dirname(config.audit.logFilePath), os.tmpdir()]
+            : process.platform === 'darwin'
+              ? [path.dirname(config.audit.logFilePath), path.join(os.homedir(), 'Library', 'Logs')]
+              : [path.dirname(config.audit.logFilePath), '/var/log'];
+
+        const rawDirs = directory ? [directory] : defaultLogDirs;
 
         const authorizedDirs: string[] = [];
         for (const d of rawDirs) {

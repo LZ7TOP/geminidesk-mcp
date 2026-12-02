@@ -106,10 +106,11 @@ export function FilesView({
 
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
-  const rootChips = useMemo(
-    () => Array.from(new Set([...(config?.allowedRoots || []), '~', '/tmp'])),
-    [config?.allowedRoots],
-  );
+  const rootChips = useMemo(() => {
+    const roots = config?.allowedRoots || [];
+    const isWin = roots.some((r) => /^[A-Za-z]:/.test(r)) || /^[A-Za-z]:/.test(currentDir);
+    return Array.from(new Set([...roots, '~', ...(isWin ? ['C:\\'] : ['/tmp'])]));
+  }, [config?.allowedRoots, currentDir]);
 
   const loadDirectory = useCallback(
     async (targetPath: string) => {
@@ -161,7 +162,23 @@ export function FilesView({
   }, [entries, sortAsc, sortBy]);
 
   const breadcrumbs = useMemo(() => {
-    const parts = (currentDir || '').split('/').filter(Boolean);
+    const raw = (currentDir || '').trim();
+    const winDrive = raw.match(/^([A-Za-z]:)[\\/]?/);
+    if (winDrive) {
+      const root = `${winDrive[1]}\\`;
+      const rest = raw
+        .slice(winDrive[0].length)
+        .split(/[\\/]+/)
+        .filter(Boolean);
+      const items = [{ label: root, path: root }];
+      let acc = winDrive[1];
+      for (const part of rest) {
+        acc += `\\${part}`;
+        items.push({ label: part, path: acc });
+      }
+      return items;
+    }
+    const parts = raw.split('/').filter(Boolean);
     const items = [{ label: '/', path: '/' }];
     let acc = '';
     for (const part of parts) {
@@ -391,7 +408,8 @@ export function FilesView({
     e.preventDefault();
     const name = createName.trim();
     if (!name || !createKind) return;
-    const fullPath = `${currentDir.replace(/\/+$/, '')}/${name}`;
+    const sep = /^[A-Za-z]:/.test(currentDir) || currentDir.includes('\\') ? '\\' : '/';
+    const fullPath = `${currentDir.replace(/[\\/]+$/, '')}${sep}${name}`;
     try {
       if (createKind === 'dir') {
         await callTool('fs_create_directory', { path: fullPath });
@@ -656,8 +674,22 @@ export function FilesView({
             <button
               type="button"
               onClick={() => {
-                const parent = (currentDir || '').split('/').slice(0, -1).join('/') || '/';
-                void loadDirectory(parent);
+                const raw = (currentDir || '').trim();
+                const winDrive = raw.match(/^([A-Za-z]:)[\\/]?/);
+                if (winDrive) {
+                  const rest = raw
+                    .slice(winDrive[0].length)
+                    .split(/[\\/]+/)
+                    .filter(Boolean);
+                  const parent =
+                    rest.length <= 1
+                      ? `${winDrive[1]}\\`
+                      : `${winDrive[1]}\\${rest.slice(0, -1).join('\\')}`;
+                  void loadDirectory(parent);
+                } else {
+                  const parent = raw.split('/').slice(0, -1).join('/') || '/';
+                  void loadDirectory(parent);
+                }
               }}
               className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >

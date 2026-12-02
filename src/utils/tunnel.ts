@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import path from 'node:path';
 import { resolveExecutable } from '../config.js';
 import { runProcess } from './exec.js';
 
@@ -51,19 +52,30 @@ export class TunnelManager {
   }
 
   getToolPaths() {
-    const cf = resolveExecutable('cloudflared', [
-      '/opt/homebrew/bin/cloudflared',
-      '/usr/local/bin/cloudflared',
-    ]);
-    const ngrok = resolveExecutable('ngrok', ['/opt/homebrew/bin/ngrok', '/usr/local/bin/ngrok']);
-    const tailscale = resolveExecutable('tailscale', [
-      '/opt/homebrew/bin/tailscale',
-      '/usr/local/bin/tailscale',
-    ]);
+    const isWin = process.platform === 'win32';
+    const cf = resolveExecutable(
+      'cloudflared',
+      isWin
+        ? [
+            'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
+            'C:\\Program Files\\cloudflared\\cloudflared.exe',
+          ]
+        : ['/opt/homebrew/bin/cloudflared', '/usr/local/bin/cloudflared'],
+    );
+    const ngrok = resolveExecutable(
+      'ngrok',
+      isWin ? [] : ['/opt/homebrew/bin/ngrok', '/usr/local/bin/ngrok'],
+    );
+    const tailscale = resolveExecutable(
+      'tailscale',
+      isWin
+        ? ['C:\\Program Files\\Tailscale\\tailscale.exe']
+        : ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'],
+    );
     return {
-      cloudflaredPath: cf.includes('/') ? cf : null,
-      ngrokPath: ngrok.includes('/') ? ngrok : null,
-      tailscalePath: tailscale.includes('/') ? tailscale : null,
+      cloudflaredPath: path.isAbsolute(cf) ? cf : null,
+      ngrokPath: path.isAbsolute(ngrok) ? ngrok : null,
+      tailscalePath: path.isAbsolute(tailscale) ? tailscale : null,
     };
   }
 
@@ -86,8 +98,41 @@ export class TunnelManager {
   }
 
   async installCloudflared(): Promise<{ ok: boolean; output: string }> {
+    if (process.platform === 'win32') {
+      const wingetPath = resolveExecutable('winget');
+      if (!path.isAbsolute(wingetPath)) {
+        throw new Error(
+          'winget is not available. Please install cloudflared manually via "winget install --id Cloudflare.cloudflared" or from Cloudflare downloads.',
+        );
+      }
+      const res = await runProcess(
+        wingetPath,
+        [
+          'install',
+          '--id',
+          'Cloudflare.cloudflared',
+          '-e',
+          '--accept-source-agreements',
+          '--accept-package-agreements',
+        ],
+        {
+          timeoutMs: 180_000,
+          maxOutputBytes: 512 * 1024,
+        },
+      );
+      if (res.exitCode !== 0) {
+        throw new Error(
+          res.stderr.trim() || res.stdout.trim() || `winget install failed (${res.exitCode})`,
+        );
+      }
+      return {
+        ok: true,
+        output: [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join('\n'),
+      };
+    }
+
     const brewPath = resolveExecutable('brew', ['/opt/homebrew/bin/brew', '/usr/local/bin/brew']);
-    if (!brewPath.includes('/')) {
+    if (!path.isAbsolute(brewPath)) {
       throw new Error(
         'Homebrew is not installed. Install cloudflared manually from Cloudflare downloads.',
       );
@@ -161,6 +206,7 @@ export class TunnelManager {
 
       const proc = spawn(tools.cloudflaredPath!, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
       });
       this.child = proc;
 

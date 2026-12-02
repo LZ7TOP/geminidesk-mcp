@@ -41,7 +41,7 @@
 
 ### 环境要求
 
-- **必需**：Node.js `>= 20.0.0`、macOS 或 Linux（`launchd` 守护管理与 Homebrew 服务仅限 macOS，Linux 自动适配 `systemctl`）。
+- **必需**：Node.js `>= 20.0.0`，支持 **macOS / Windows 10+ / Linux** 全平台运行（服务查询、进程/端口查看、文件压缩解压、终端执行、可执行文件探测与 `cloudflared` 隧道均已按平台自动适配；`launchd` 开机守护仅限 macOS，Windows 可直接运行 `npm run start:ui` 或配合任务计划程序 / PM2 自启）。
 - **可选（按需）**：
   - `ripgrep` (`rg`)：加速 `fs_search_content` 内容检索（未安装时自动回退高并发 JS 扫描）。
   - `git`、`mysql` / `mysqldump`：启用 Git 与 MySQL 快捷工具。

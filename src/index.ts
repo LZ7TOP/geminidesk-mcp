@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -518,25 +519,52 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               'Cache-Control': 'no-store',
             });
 
-            await new Promise<void>((resolve, reject) => {
-              const child = spawn('zip', ['-r', '-q', '-', ...relativeNames], {
-                cwd: commonParent,
-                stdio: ['ignore', 'pipe', 'pipe'],
+            if (process.platform === 'win32') {
+              const tmpZip = path.join(os.tmpdir(), `mcp-zip-${randomUUID()}.zip`);
+              const psPaths = resolvedInputs.map((p) => `'${p.replace(/'/g, "''")}'`).join(',');
+              const psDest = tmpZip.replace(/'/g, "''");
+              try {
+                const zipProc = await runProcess(
+                  'powershell.exe',
+                  [
+                    '-NoProfile',
+                    '-NonInteractive',
+                    '-Command',
+                    `Compress-Archive -LiteralPath @(${psPaths}) -DestinationPath '${psDest}' -Force`,
+                  ],
+                  { timeoutMs: 120_000, maxOutputBytes: 256 * 1024 },
+                );
+                if (zipProc.exitCode !== 0) {
+                  throw new Error(
+                    zipProc.stderr.trim() || `Compress-Archive failed (${zipProc.exitCode})`,
+                  );
+                }
+                const buf = await fs.readFile(tmpZip);
+                res.end(buf);
+              } finally {
+                await fs.rm(tmpZip, { force: true }).catch(() => {});
+              }
+            } else {
+              await new Promise<void>((resolve, reject) => {
+                const child = spawn('zip', ['-r', '-q', '-', ...relativeNames], {
+                  cwd: commonParent,
+                  stdio: ['ignore', 'pipe', 'pipe'],
+                });
+                let stderr = '';
+                child.stderr?.on('data', (chunk: Buffer) => {
+                  stderr += chunk.toString('utf8');
+                });
+                child.stdout?.pipe(res);
+                child.on('error', reject);
+                child.on('close', (code) => {
+                  if (code === 0) resolve();
+                  else reject(new Error(stderr.trim() || `zip exited with code ${code}`));
+                });
+                res.on('close', () => {
+                  if (child.exitCode === null) child.kill('SIGTERM');
+                });
               });
-              let stderr = '';
-              child.stderr?.on('data', (chunk: Buffer) => {
-                stderr += chunk.toString('utf8');
-              });
-              child.stdout?.pipe(res);
-              child.on('error', reject);
-              child.on('close', (code) => {
-                if (code === 0) resolve();
-                else reject(new Error(stderr.trim() || `zip exited with code ${code}`));
-              });
-              res.on('close', () => {
-                if (child.exitCode === null) child.kill('SIGTERM');
-              });
-            });
+            }
             audit.record({
               source: 'ui',
               category: 'read',
@@ -642,11 +670,23 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               const relativeNames = resolvedInputs.map(
                 (p) => path.relative(commonParent, p) || path.basename(p),
               );
-              const resProc = await runProcess('zip', ['-r', resolvedOut, ...relativeNames], {
-                cwd: commonParent,
-                timeoutMs: 60_000,
-                maxOutputBytes: 256 * 1024,
-              });
+              const resProc =
+                process.platform === 'win32'
+                  ? await runProcess(
+                      'powershell.exe',
+                      [
+                        '-NoProfile',
+                        '-NonInteractive',
+                        '-Command',
+                        `Compress-Archive -LiteralPath @(${resolvedInputs.map((p) => `'${p.replace(/'/g, "''")}'`).join(',')}) -DestinationPath '${resolvedOut.replace(/'/g, "''")}' -Force`,
+                      ],
+                      { timeoutMs: 60_000, maxOutputBytes: 256 * 1024 },
+                    )
+                  : await runProcess('zip', ['-r', resolvedOut, ...relativeNames], {
+                      cwd: commonParent,
+                      timeoutMs: 60_000,
+                      maxOutputBytes: 256 * 1024,
+                    });
               if (resProc.exitCode !== 0) {
                 throw new Error(resProc.stderr.trim() || `zip failed (${resProc.exitCode})`);
               }
@@ -676,10 +716,21 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
                       timeoutMs: 60_000,
                       maxOutputBytes: 256 * 1024,
                     })
-                  : await runProcess('unzip', ['-o', src, '-d', dst], {
-                      timeoutMs: 60_000,
-                      maxOutputBytes: 256 * 1024,
-                    });
+                  : process.platform === 'win32'
+                    ? await runProcess(
+                        'powershell.exe',
+                        [
+                          '-NoProfile',
+                          '-NonInteractive',
+                          '-Command',
+                          `Expand-Archive -LiteralPath '${src.replace(/'/g, "''")}' -DestinationPath '${dst.replace(/'/g, "''")}' -Force`,
+                        ],
+                        { timeoutMs: 60_000, maxOutputBytes: 256 * 1024 },
+                      )
+                    : await runProcess('unzip', ['-o', src, '-d', dst], {
+                        timeoutMs: 60_000,
+                        maxOutputBytes: 256 * 1024,
+                      });
               if (resProc.exitCode !== 0) {
                 throw new Error(resProc.stderr.trim() || `extract failed (${resProc.exitCode})`);
               }

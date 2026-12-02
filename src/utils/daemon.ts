@@ -128,7 +128,10 @@ export async function getDaemonStatus(): Promise<DaemonStatus> {
       configPath: paths.configPath,
       stdoutLog: paths.stdoutLog,
       stderrLog: paths.stderrLog,
-      detail: 'launchd daemon management is only supported on macOS.',
+      detail:
+        process.platform === 'win32'
+          ? 'macOS launchd 守护仅适用于 macOS；Windows 下可直接运行 npm run start:ui，或使用任务计划程序 (Task Scheduler) / PM2 配置开机自启。'
+          : 'launchd daemon management is only supported on macOS (use systemd on Linux).',
     };
   }
 

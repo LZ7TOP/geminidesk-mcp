@@ -122,7 +122,12 @@ export const DEFAULT_BLOCKED_PATTERNS = [
   '\\bdd\\s+.*\\bof=/dev/(disk|sd|nvme|hd)',
   ':\\(\\)\\s*\\{\\s*:\\s*\\|\\s*:\\s*&\\s*\\}\\s*;\\s*:',
   '\\b(shutdown|reboot|halt|poweroff)\\b',
+  '\\bformat\\s+[a-z]:',
+  '\\b(rd|rmdir)\\s+.*(/s|/q).*([a-z]:\\\\|/\\s*$)',
+  '\\bRemove-Item\\b.*-Recurse.*-Force\\s+[a-z]:\\\\?\\s*$',
 ];
+
+const IS_WIN = process.platform === 'win32';
 
 export const DEFAULT_APP_PRESETS: AppShortcutPreset[] = [
   {
@@ -137,7 +142,9 @@ export const DEFAULT_APP_PRESETS: AppShortcutPreset[] = [
     name: 'Redis 运行状态概览',
     category: 'Redis',
     description: '查看 Redis 版本、内存占用与连接数',
-    command: 'redis-cli info server && redis-cli info memory | head -n 15',
+    command: IS_WIN
+      ? 'redis-cli info server && redis-cli info memory'
+      : 'redis-cli info server && redis-cli info memory | head -n 15',
   },
   {
     id: 'docker-ps',
@@ -153,20 +160,60 @@ export const DEFAULT_APP_PRESETS: AppShortcutPreset[] = [
     description: '查看本地全部 Docker 镜像',
     command: 'docker images',
   },
-  {
-    id: 'brew-outdated',
-    name: 'Homebrew 可更新包',
-    category: 'Homebrew',
-    description: '检查可通过 brew 升级的软件与公式',
-    command: 'brew outdated',
-  },
-  {
-    id: 'brew-cleanup',
-    name: 'Homebrew 清理缓存',
-    category: 'Homebrew',
-    description: '清理 Homebrew 旧版本下载缓存释放空间',
-    command: 'brew cleanup -s',
-  },
+  ...(IS_WIN
+    ? [
+        {
+          id: 'win-winget-list',
+          name: 'Winget 可更新软件',
+          category: 'Windows',
+          description: '检查可通过 winget 升级的本地软件',
+          command: 'winget upgrade',
+        },
+        {
+          id: 'win-dns-flush',
+          name: '刷新 DNS 缓存',
+          category: 'Windows',
+          description: '清理 Windows 本地 DNS 解析缓存',
+          command: 'ipconfig /flushdns',
+        },
+        {
+          id: 'win-net-info',
+          name: '本机网络与 IP 配置',
+          category: 'Windows',
+          description: '查看 Windows 网卡与 IPv4/IPv6 地址',
+          command: 'ipconfig',
+        },
+      ]
+    : [
+        {
+          id: 'brew-outdated',
+          name: 'Homebrew 可更新包',
+          category: 'Homebrew',
+          description: '检查可通过 brew 升级的软件与公式',
+          command: 'brew outdated',
+        },
+        {
+          id: 'brew-cleanup',
+          name: 'Homebrew 清理缓存',
+          category: 'Homebrew',
+          description: '清理 Homebrew 旧版本下载缓存释放空间',
+          command: 'brew cleanup -s',
+        },
+        {
+          id: 'mac-apps',
+          name: '查看已安装应用',
+          category: 'macOS',
+          description: '列出 /Applications 目录中的桌面软件',
+          command: 'ls -1 /Applications',
+        },
+        {
+          id: 'mac-dns-flush',
+          name: '刷新 DNS 缓存',
+          category: 'macOS',
+          description: '清理 macOS 本地 DNS 解析缓存',
+          command: 'dscacheutil -flushcache',
+        },
+      ]),
   {
     id: 'node-global',
     name: 'Node / npm 全局包',
@@ -179,39 +226,48 @@ export const DEFAULT_APP_PRESETS: AppShortcutPreset[] = [
     name: 'Python 环境与包列表',
     category: 'Python',
     description: '查看 Python 版本及已安装的 pip 包',
-    command: 'python3 --version && python3 -m pip list',
-  },
-  {
-    id: 'mac-apps',
-    name: '查看已安装应用',
-    category: 'macOS',
-    description: '列出 /Applications 目录中的桌面软件',
-    command: 'ls -1 /Applications',
-  },
-  {
-    id: 'mac-dns-flush',
-    name: '刷新 DNS 缓存',
-    category: 'macOS',
-    description: '清理 macOS 本地 DNS 解析缓存',
-    command: 'dscacheutil -flushcache',
+    command: IS_WIN
+      ? 'python --version && python -m pip list'
+      : 'python3 --version && python3 -m pip list',
   },
 ];
 
 export function resolveExecutable(name: string, fallbackCandidates: string[] = []): string {
-  const extraDirs = [
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    '/usr/local/mysql/bin',
-    '/usr/bin',
-    '/bin',
-  ];
-  const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const isWin = process.platform === 'win32';
+  const extraDirs = isWin
+    ? [
+        process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'Git', 'cmd') : '',
+        process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'cloudflared') : '',
+        process.env['ProgramFiles(x86)']
+          ? path.join(process.env['ProgramFiles(x86)'], 'cloudflared')
+          : '',
+        process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'nodejs') : '',
+        process.env.LOCALAPPDATA
+          ? path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links')
+          : '',
+      ].filter(Boolean)
+    : ['/opt/homebrew/bin', '/usr/local/bin', '/usr/local/mysql/bin', '/usr/bin', '/bin'];
+
+  const rawPath = process.env.PATH ?? process.env.Path ?? '';
+  const pathDirs = rawPath.split(path.delimiter).filter(Boolean);
   const searchDirs = Array.from(new Set([...pathDirs, ...extraDirs]));
 
+  const hasExt = isWin && /\.[a-z0-9]+$/i.test(name);
+  const winExts = isWin
+    ? hasExt
+      ? ['']
+      : (process.env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM')
+          .split(';')
+          .map((e) => e.trim().toLowerCase())
+          .filter(Boolean)
+    : [''];
+
   for (const dir of searchDirs) {
-    const candidate = path.join(dir, name);
-    if (fs.existsSync(candidate)) {
-      return candidate;
+    for (const ext of winExts) {
+      const candidate = path.join(dir, `${name}${ext}`);
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
     }
   }
   for (const candidate of fallbackCandidates) {
@@ -294,7 +350,7 @@ function parseAppPresets(value: unknown): AppShortcutPreset[] | undefined {
 
 export function expandHome(inputPath: string): string {
   if (inputPath === '~') return os.homedir();
-  if (inputPath.startsWith('~/')) {
+  if (inputPath.startsWith('~/') || inputPath.startsWith('~\\')) {
     return path.join(os.homedir(), inputPath.slice(2));
   }
   return inputPath;
@@ -374,7 +430,10 @@ function resolveConfigFileLocation(explicitPath?: string): {
     return { targetPath: homeConfigPath, exists: true, mustExist: false };
   }
   const cwd = process.cwd();
-  const isTempOrRoot = cwd === '/' || cwd === '/tmp' || cwd === '/private/tmp';
+  const root = path.parse(cwd).root;
+  const tmpDir = path.resolve(os.tmpdir());
+  const isTempOrRoot =
+    cwd === root || cwd === '/tmp' || cwd === '/private/tmp' || path.resolve(cwd) === tmpDir;
   return {
     targetPath: isTempOrRoot ? homeConfigPath : cwdConfigPath,
     exists: false,

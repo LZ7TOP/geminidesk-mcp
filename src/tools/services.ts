@@ -110,6 +110,46 @@ function parseLsofPorts(stdout: string): PortListenerItem[] {
 }
 
 async function querySystemServices(filter?: string, statusFilter = 'all', limit = 200) {
+  if (process.platform === 'win32') {
+    const psScript =
+      'Get-Service | Select-Object Name,DisplayName,@{Name="Status";Expression={$_.Status.ToString()}} | ConvertTo-Json -Compress';
+    const res = await runProcess(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psScript],
+      { timeoutMs: 20_000, maxOutputBytes: 2 * 1024 * 1024 },
+    );
+    if (res.exitCode !== 0 && !res.stdout) {
+      throw new Error(res.stderr || 'Failed to query Windows services via PowerShell');
+    }
+    const raw = JSON.parse(res.stdout.trim() || '[]');
+    const arr = (Array.isArray(raw) ? raw : [raw]) as Array<{
+      Name?: string;
+      DisplayName?: string;
+      Status?: string;
+    }>;
+    let items: LaunchdServiceItem[] = arr
+      .filter((s) => Boolean(s.Name))
+      .map((s) => ({
+        pid: null,
+        statusCode: null,
+        label: s.DisplayName ? `${s.Name} (${s.DisplayName})` : s.Name!,
+        running: s.Status === 'Running',
+      }));
+    if (statusFilter === 'running') items = items.filter((item) => item.running);
+    else if (statusFilter === 'stopped') items = items.filter((item) => !item.running);
+    if (filter) {
+      const needle = filter.toLowerCase();
+      items = items.filter((item) => item.label.toLowerCase().includes(needle));
+    }
+    return {
+      platform: 'win32',
+      source: 'PowerShell Get-Service',
+      totalMatched: items.length,
+      truncated: items.length > limit,
+      services: items.slice(0, limit),
+    };
+  }
+
   if (process.platform === 'darwin') {
     const res = await runProcess('launchctl', ['list'], {
       timeoutMs: 15_000,
@@ -159,6 +199,51 @@ async function querySystemServices(filter?: string, statusFilter = 'all', limit 
 }
 
 async function queryProcesses(filter?: string, sortBy: 'cpu' | 'mem' | 'pid' = 'cpu', limit = 100) {
+  if (process.platform === 'win32') {
+    const psScript =
+      'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize,CommandLine | ConvertTo-Json -Compress';
+    const res = await runProcess(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psScript],
+      { timeoutMs: 20_000, maxOutputBytes: 4 * 1024 * 1024 },
+    );
+    if (res.exitCode !== 0 && !res.stdout) {
+      throw new Error(res.stderr || 'Failed to query Windows processes');
+    }
+    const raw = JSON.parse(res.stdout.trim() || '[]');
+    const arr = (Array.isArray(raw) ? raw : [raw]) as Array<{
+      ProcessId?: number;
+      ParentProcessId?: number;
+      Name?: string;
+      WorkingSetSize?: number;
+      CommandLine?: string;
+    }>;
+    let items: ProcessItem[] = arr.map((p) => ({
+      pid: Number(p.ProcessId ?? 0),
+      ppid: Number(p.ParentProcessId ?? 0),
+      user: '-',
+      cpuPercent: 0,
+      memPercent: Number(((Number(p.WorkingSetSize ?? 0) / (1024 * 1024)) * 0.01).toFixed(2)),
+      state: 'R',
+      command: p.CommandLine || p.Name || '',
+    }));
+    if (filter) {
+      const needle = filter.toLowerCase();
+      items = items.filter(
+        (item) => item.command.toLowerCase().includes(needle) || String(item.pid) === needle,
+      );
+    }
+    items.sort((a, b) => {
+      if (sortBy === 'pid') return a.pid - b.pid;
+      return b.memPercent - a.memPercent;
+    });
+    return {
+      totalMatched: items.length,
+      truncated: items.length > limit,
+      processes: items.slice(0, limit),
+    };
+  }
+
   const res = await runProcess('ps', ['-axo', 'pid,ppid,user,%cpu,%mem,stat,command'], {
     timeoutMs: 15_000,
     maxOutputBytes: 2 * 1024 * 1024,
@@ -192,6 +277,60 @@ async function queryProcesses(filter?: string, sortBy: 'cpu' | 'mem' | 'pid' = '
 }
 
 async function queryPorts(listeningOnly = true, filter?: string, limit = 200) {
+  if (process.platform === 'win32') {
+    const [netRes, taskRes] = await Promise.all([
+      runProcess('netstat', ['-ano'], { timeoutMs: 15_000, maxOutputBytes: 2 * 1024 * 1024 }),
+      runProcess('tasklist', ['/FO', 'CSV', '/NH'], {
+        timeoutMs: 15_000,
+        maxOutputBytes: 2 * 1024 * 1024,
+      }).catch(() => null),
+    ]);
+    if (netRes.exitCode !== 0 && !netRes.stdout) {
+      throw new Error(netRes.stderr || 'Failed to execute netstat -ano');
+    }
+    const pidMap = new Map<number, string>();
+    if (taskRes && taskRes.exitCode === 0) {
+      for (const line of taskRes.stdout.split(/\r?\n/)) {
+        const m = line.match(/^"([^"]+)","(\d+)"/);
+        if (m) pidMap.set(Number(m[2]), m[1]);
+      }
+    }
+    let items: PortListenerItem[] = [];
+    for (const line of netRes.stdout.split(/\r?\n/)) {
+      const cols = line.trim().split(/\s+/);
+      if (cols.length < 4) continue;
+      const proto = cols[0].toUpperCase();
+      if (proto !== 'TCP' && proto !== 'UDP') continue;
+      const address = cols[1];
+      const state = proto === 'TCP' ? (cols[3] ?? '') : '';
+      const pid = Number(proto === 'TCP' ? cols[4] : cols[3]);
+      if (listeningOnly && proto === 'TCP' && state !== 'LISTENING') continue;
+      if (listeningOnly && proto === 'UDP') continue;
+      items.push({
+        command: pidMap.get(pid) ?? 'unknown',
+        pid: Number.isFinite(pid) ? pid : 0,
+        user: '-',
+        protocol: proto,
+        address,
+        state: state || 'LISTEN',
+      });
+    }
+    if (filter) {
+      const needle = filter.toLowerCase();
+      items = items.filter(
+        (item) =>
+          item.command.toLowerCase().includes(needle) ||
+          item.address.toLowerCase().includes(needle) ||
+          String(item.pid) === needle,
+      );
+    }
+    return {
+      totalMatched: items.length,
+      truncated: items.length > limit,
+      ports: items.slice(0, limit),
+    };
+  }
+
   const args = listeningOnly ? ['-i', '-P', '-n', '-sTCP:LISTEN'] : ['-i', '-P', '-n'];
   const res = await runProcess('lsof', args, {
     timeoutMs: 15_000,
@@ -225,20 +364,23 @@ async function queryPorts(listeningOnly = true, filter?: string, limit = 200) {
 }
 
 async function queryDevServices() {
-  const brewResult = await runProcess('brew', ['services', 'list', '--json'], {
-    timeoutMs: 15_000,
-    maxOutputBytes: 512 * 1024,
-  })
-    .then((res) => {
-      if (res.exitCode === 0 && res.stdout.trim()) {
-        return { installed: true, services: JSON.parse(res.stdout) as unknown };
-      }
-      return { installed: true, services: [], error: res.stderr.trim() || undefined };
-    })
-    .catch((err) => ({
-      installed: false,
-      reason: err instanceof Error ? err.message : String(err),
-    }));
+  const brewResult =
+    process.platform === 'win32'
+      ? { installed: false, reason: 'Homebrew is not applicable on Windows.' }
+      : await runProcess('brew', ['services', 'list', '--json'], {
+          timeoutMs: 15_000,
+          maxOutputBytes: 512 * 1024,
+        })
+          .then((res) => {
+            if (res.exitCode === 0 && res.stdout.trim()) {
+              return { installed: true, services: JSON.parse(res.stdout) as unknown };
+            }
+            return { installed: true, services: [], error: res.stderr.trim() || undefined };
+          })
+          .catch((err) => ({
+            installed: false,
+            reason: err instanceof Error ? err.message : String(err),
+          }));
 
   const dockerResult = await runProcess('docker', ['ps', '-a', '--format', '{{json .}}'], {
     timeoutMs: 15_000,
@@ -503,7 +645,21 @@ export function registerServiceTools(
           throw new Error('Refusing to signal the MCP server process itself.');
         }
 
-        process.kill(pid, signal);
+        if (process.platform === 'win32') {
+          const killArgs =
+            signal === 'SIGKILL' ? ['/PID', String(pid), '/F'] : ['/PID', String(pid)];
+          const res = await runProcess('taskkill', killArgs, {
+            timeoutMs: 10_000,
+            maxOutputBytes: 64 * 1024,
+          });
+          if (res.exitCode !== 0) {
+            throw new Error(
+              res.stderr.trim() || res.stdout.trim() || `taskkill failed (${res.exitCode})`,
+            );
+          }
+        } else {
+          process.kill(pid, signal);
+        }
         return formatJsonResult({
           success: true,
           pid,

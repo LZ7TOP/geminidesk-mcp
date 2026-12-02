@@ -35,11 +35,23 @@ function resolveShellInvocation(
   command: string,
   shellPath?: string,
 ): { file: string; args: string[] } {
-  const shellBin =
-    shellPath ?? process.env.SHELL ?? (process.platform === 'win32' ? 'cmd.exe' : '/bin/zsh');
+  if (process.platform === 'win32') {
+    const shellBin = shellPath?.trim() || process.env.ComSpec || 'cmd.exe';
+    const lower = shellBin.toLowerCase();
+    if (lower.includes('powershell') || lower.includes('pwsh')) {
+      return {
+        file: shellBin,
+        args: ['-NoProfile', '-NonInteractive', '-Command', command],
+      };
+    }
+    return {
+      file: shellBin,
+      args: ['/d', '/s', '/c', command],
+    };
+  }
 
-  const args = process.platform === 'win32' ? ['/c', command] : ['-lc', command];
-  return { file: shellBin, args };
+  const shellBin = shellPath?.trim() || process.env.SHELL || '/bin/zsh';
+  return { file: shellBin, args: ['-lc', command] };
 }
 
 function spawnCommandInternal(
@@ -57,6 +69,16 @@ function spawnCommandInternal(
 
   const terminateChild = () => {
     if (!childRef || settled) return false;
+    if (process.platform === 'win32' && childRef.pid) {
+      const killer = spawn('taskkill', ['/pid', String(childRef.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      killer.on('error', () => {
+        childRef?.kill();
+      });
+      return true;
+    }
     childRef.kill('SIGTERM');
     setTimeout(() => {
       if (!settled && childRef) {
@@ -73,6 +95,7 @@ function spawnCommandInternal(
       shell: options.shell ?? false,
       env: options.env ? { ...process.env, ...options.env } : process.env,
       stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     childRef = child;
 
