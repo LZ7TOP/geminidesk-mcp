@@ -853,16 +853,28 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         if (req.method === 'POST' && url.pathname === '/api/tunnel/start') {
           try {
             const body = ((await readJsonBody(req)) ?? {}) as {
-              mode?: 'quick' | 'token';
+              mode?: 'quick' | 'token' | 'ngrok' | 'tailscale';
               token?: string;
+              ngrokAuthToken?: string;
+              ngrokDomain?: string;
             };
-            const mode = body.mode ?? (cfg.tunnel.cloudflareToken ? 'token' : 'quick');
-            const token = body.token ?? cfg.tunnel.cloudflareToken;
-            const tunnel = await tunnelManager.startCloudflared({
+            const defaultMode =
+              cfg.tunnel.provider === 'ngrok'
+                ? 'ngrok'
+                : cfg.tunnel.provider === 'tailscale'
+                  ? 'tailscale'
+                  : cfg.tunnel.cloudflareToken
+                    ? 'token'
+                    : 'quick';
+            const mode = body.mode ?? defaultMode;
+            const tunnel = await tunnelManager.startTunnel({
               localPort: cfg.http.port,
               localHost: cfg.http.host,
               mode,
-              token,
+              cloudflareToken: body.token ?? cfg.tunnel.cloudflareToken,
+              ngrokAuthToken: body.ngrokAuthToken ?? cfg.tunnel.ngrokAuthToken,
+              ngrokDomain: body.ngrokDomain ?? cfg.tunnel.ngrokDomain,
+              keepAliveOnRestart: cfg.tunnel.keepAliveOnRestart,
             });
             audit.record({
               source: 'ui',
@@ -1025,19 +1037,32 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
                 : `HTTP 服务在线 (${activeCfg.http.host}:${activeCfg.http.port})`,
             });
 
-            // Step 3: Start Cloudflare Tunnel
+            // Step 3: Start Public HTTPS Tunnel (cloudflared / ngrok / tailscale)
             let tunnel = tunnelManager.getStatus();
-            if (body.startTunnel !== false) {
-              if (!tunnel.cloudflaredInstalled) {
+            if (body.startTunnel !== false && activeCfg.tunnel.provider !== 'custom') {
+              const targetMode =
+                activeCfg.tunnel.provider === 'ngrok'
+                  ? 'ngrok'
+                  : activeCfg.tunnel.provider === 'tailscale'
+                    ? 'tailscale'
+                    : activeCfg.tunnel.cloudflareToken
+                      ? 'token'
+                      : 'quick';
+              if (
+                (targetMode === 'quick' || targetMode === 'token') &&
+                !tunnel.cloudflaredInstalled
+              ) {
                 await tunnelManager.installCloudflared();
               }
               if (!tunnel.running || !tunnel.publicUrl || !tunnel.connected) {
-                const mode = activeCfg.tunnel.cloudflareToken ? 'token' : 'quick';
-                tunnel = await tunnelManager.startCloudflared({
+                tunnel = await tunnelManager.startTunnel({
                   localPort: activeCfg.http.port,
                   localHost: activeCfg.http.host,
-                  mode,
-                  token: activeCfg.tunnel.cloudflareToken,
+                  mode: targetMode,
+                  cloudflareToken: activeCfg.tunnel.cloudflareToken,
+                  ngrokAuthToken: activeCfg.tunnel.ngrokAuthToken,
+                  ngrokDomain: activeCfg.tunnel.ngrokDomain,
+                  keepAliveOnRestart: activeCfg.tunnel.keepAliveOnRestart,
                 });
               }
               const tunnelOk = Boolean(
@@ -1045,7 +1070,12 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               );
               steps.push({
                 key: 'tunnel',
-                label: 'Cloudflare 公网 HTTPS 隧道',
+                label:
+                  targetMode === 'ngrok'
+                    ? 'ngrok 静态域名公网隧道'
+                    : targetMode === 'tailscale'
+                      ? 'Tailscale Funnel 固定公网隧道'
+                      : 'Cloudflare 公网 HTTPS 隧道',
                 ok: tunnelOk,
                 detail:
                   !tunnel.running && tunnel.lastError
@@ -1881,33 +1911,55 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
     runtimeLogger.info('ui', `Web Console available at ${baseUrl}/`);
   }
 
-  if (
-    initialHttpCfg.tunnel.autoStartQuickTunnel &&
-    initialHttpCfg.tunnel.provider === 'cloudflared'
-  ) {
-    const mode = initialHttpCfg.tunnel.cloudflareToken ? 'token' : 'quick';
-    tunnelManager
-      .startCloudflared({
-        localPort: initialHttpCfg.http.port,
-        localHost: initialHttpCfg.http.host,
-        mode,
-        token: initialHttpCfg.tunnel.cloudflareToken,
-      })
-      .then((t) => {
-        if (t.publicUrl) {
-          runtimeLogger.info(
-            'tunnel',
-            `公网 HTTPS 隧道就绪: ${t.publicUrl}${initialHttpCfg.http.path}`,
-          );
-        }
-      })
-      .catch((err) => {
-        runtimeLogger.warn(
+  // 优先接管上次重启前保留在后台的常驻公网隧道（不更换地址）
+  tunnelManager
+    .restoreDetachedIfAlive(initialHttpCfg.http.port)
+    .then((restored) => {
+      if (restored?.running) {
+        runtimeLogger.info(
           'tunnel',
-          `自动启动隧道失败: ${err instanceof Error ? err.message : String(err)}`,
+          `已接管常驻公网隧道（地址保持不变）: ${restored.publicUrl || restored.mode}${initialHttpCfg.http.path}`,
         );
-      });
-  }
+        return;
+      }
+      if (
+        initialHttpCfg.tunnel.autoStartQuickTunnel &&
+        initialHttpCfg.tunnel.provider !== 'custom'
+      ) {
+        const mode =
+          initialHttpCfg.tunnel.provider === 'ngrok'
+            ? 'ngrok'
+            : initialHttpCfg.tunnel.provider === 'tailscale'
+              ? 'tailscale'
+              : initialHttpCfg.tunnel.cloudflareToken
+                ? 'token'
+                : 'quick';
+        return tunnelManager
+          .startTunnel({
+            localPort: initialHttpCfg.http.port,
+            localHost: initialHttpCfg.http.host,
+            mode,
+            cloudflareToken: initialHttpCfg.tunnel.cloudflareToken,
+            ngrokAuthToken: initialHttpCfg.tunnel.ngrokAuthToken,
+            ngrokDomain: initialHttpCfg.tunnel.ngrokDomain,
+            keepAliveOnRestart: initialHttpCfg.tunnel.keepAliveOnRestart,
+          })
+          .then((t) => {
+            if (t.publicUrl) {
+              runtimeLogger.info(
+                'tunnel',
+                `公网 HTTPS 隧道就绪: ${t.publicUrl}${initialHttpCfg.http.path}`,
+              );
+            }
+          });
+      }
+    })
+    .catch((err) => {
+      runtimeLogger.warn(
+        'tunnel',
+        `自动启动/接管隧道失败: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
 
   const shutdown = async () => {
     runtimeLogger.info('system', '收到退出信号，正在清理并关闭服务...');
@@ -1916,7 +1968,12 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
       handle.cancel('shutdown');
       activeTerminalRuns.delete(runId);
     }
-    await tunnelManager.stop().catch(() => {});
+    if (configStore.get().tunnel.keepAliveOnRestart && tunnelManager.getStatus().detached) {
+      runtimeLogger.info('tunnel', '保留常驻公网隧道进程，重启后 MCP 地址保持不变');
+      tunnelManager.detach();
+    } else {
+      await tunnelManager.stop().catch(() => {});
+    }
     for (const [sid, session] of sessions.entries()) {
       await session.transport.close().catch(() => {});
       await session.closeServer().catch(() => {});

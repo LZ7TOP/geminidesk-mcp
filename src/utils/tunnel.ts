@@ -1,17 +1,21 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { resolveExecutable } from '../config.js';
 import { runProcess } from './exec.js';
 
-export type TunnelMode = 'quick' | 'token';
+export type TunnelMode = 'quick' | 'token' | 'ngrok' | 'tailscale';
 
 export interface TunnelStatus {
+  provider: 'cloudflared' | 'ngrok' | 'tailscale' | 'none';
   cloudflaredInstalled: boolean;
   cloudflaredPath: string | null;
   ngrokInstalled: boolean;
   tailscaleInstalled: boolean;
   running: boolean;
   connected: boolean;
+  detached: boolean;
   mode: TunnelMode | null;
   publicUrl: string | null;
   pid: number | null;
@@ -20,14 +24,104 @@ export interface TunnelStatus {
   lastError: string | null;
 }
 
+interface PersistedTunnelState {
+  pid: number | null;
+  mode: TunnelMode;
+  publicUrl: string | null;
+  localPort: number;
+  startedAt: string;
+  logFile: string;
+}
+
+const LOG_DIR = path.join(os.homedir(), '.local-system-mcp', 'logs');
+const STATE_FILE = path.join(LOG_DIR, 'tunnel-state.json');
+const DETACHED_LOG_FILE = path.join(LOG_DIR, 'tunnel-daemon.log');
+
+function isPidAlive(pid: number | null): boolean {
+  if (!pid || !Number.isInteger(pid) || pid <= 1) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readTailLines(filePath: string, maxLines = 60): string[] {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const content = fs.readFileSync(filePath, 'utf8');
+    return content
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(-maxLines);
+  } catch {
+    return [];
+  }
+}
+
+function extractCloudflareUrl(text: string): string | null {
+  const m = text.match(/https:\/\/([a-zA-Z0-9-]+)\.trycloudflare\.com/);
+  if (m && !['api', 'www'].includes(m[1].toLowerCase())) {
+    return m[0];
+  }
+  return null;
+}
+
+function extractNgrokUrl(text: string): string | null {
+  const m = text.match(/url=(https:\/\/[^\s"']+)/);
+  if (m) return m[1];
+  const m2 = text.match(/https:\/\/[a-zA-Z0-9.-]+\.ngrok(?:-free)?\.(?:app|io|dev)/);
+  return m2 ? m2[0] : null;
+}
+
 export class TunnelManager {
   private child: ChildProcess | null = null;
+  private detachedPid: number | null = null;
   private mode: TunnelMode | null = null;
   private publicUrl: string | null = null;
   private connected = false;
   private startedAt: string | null = null;
   private recentLogs: string[] = [];
   private lastError: string | null = null;
+
+  private saveState(localPort: number): void {
+    try {
+      fs.mkdirSync(LOG_DIR, { recursive: true });
+      if (!this.mode) return;
+      const state: PersistedTunnelState = {
+        pid: this.detachedPid ?? this.child?.pid ?? null,
+        mode: this.mode,
+        publicUrl: this.publicUrl,
+        localPort,
+        startedAt: this.startedAt ?? new Date().toISOString(),
+        logFile: DETACHED_LOG_FILE,
+      };
+      fs.writeFileSync(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+    } catch {
+      // non-blocking
+    }
+  }
+
+  private clearState(): void {
+    try {
+      if (fs.existsSync(STATE_FILE)) {
+        fs.unlinkSync(STATE_FILE);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private readState(): PersistedTunnelState | null {
+    try {
+      if (!fs.existsSync(STATE_FILE)) return null;
+      return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as PersistedTunnelState;
+    } catch {
+      return null;
+    }
+  }
 
   private pushLog(line: string): void {
     const trimmed = line.trim();
@@ -36,9 +130,12 @@ export class TunnelManager {
     if (this.recentLogs.length > 80) {
       this.recentLogs.shift();
     }
-    const urlMatch = trimmed.match(/https:\/\/([a-zA-Z0-9-]+)\.trycloudflare\.com/);
-    if (urlMatch && !['api', 'www'].includes(urlMatch[1].toLowerCase())) {
-      this.publicUrl = urlMatch[0];
+    const cfUrl = extractCloudflareUrl(trimmed);
+    if (cfUrl) this.publicUrl = cfUrl;
+    const ngUrl = extractNgrokUrl(trimmed);
+    if (ngUrl) {
+      this.publicUrl = ngUrl;
+      this.connected = true;
     }
     if (trimmed.includes('Registered tunnel connection')) {
       this.connected = true;
@@ -51,7 +148,7 @@ export class TunnelManager {
     }
     if (trimmed.includes('status 429')) {
       this.lastError =
-        'Cloudflare 临时域名请求过于频繁 (HTTP 429)，请等待 1-2 分钟后重试或改用 Zero Trust 固定隧道 Token。';
+        'Cloudflare 临时域名请求过于频繁 (HTTP 429)，请等待 1-2 分钟后重试或改用 ngrok / Tailscale / Zero Trust 固定隧道。';
     } else if (
       /provision.*failed|dial tcp|i\/o timeout/i.test(trimmed) ||
       (/ERR\s+failed/i.test(trimmed) && !/context canceled/i.test(trimmed))
@@ -73,13 +170,19 @@ export class TunnelManager {
     );
     const ngrok = resolveExecutable(
       'ngrok',
-      isWin ? [] : ['/opt/homebrew/bin/ngrok', '/usr/local/bin/ngrok'],
+      isWin
+        ? [path.join(os.homedir(), 'AppData', 'Local', 'ngrok', 'ngrok.exe')]
+        : ['/opt/homebrew/bin/ngrok', '/usr/local/bin/ngrok'],
     );
     const tailscale = resolveExecutable(
       'tailscale',
       isWin
         ? ['C:\\Program Files\\Tailscale\\tailscale.exe']
-        : ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'],
+        : [
+            '/opt/homebrew/bin/tailscale',
+            '/usr/local/bin/tailscale',
+            '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
+          ],
     );
     return {
       cloudflaredPath: path.isAbsolute(cf) ? cf : null,
@@ -88,19 +191,104 @@ export class TunnelManager {
     };
   }
 
+  private getProviderName(): TunnelStatus['provider'] {
+    if (this.mode === 'quick' || this.mode === 'token') return 'cloudflared';
+    if (this.mode === 'ngrok') return 'ngrok';
+    if (this.mode === 'tailscale') return 'tailscale';
+    return 'none';
+  }
+
+  /**
+   * 尝试接管上一次 MCP 重启前保留在后台的常驻隧道进程（不杀进程、不更换公网地址）
+   */
+  async restoreDetachedIfAlive(localPort: number): Promise<TunnelStatus | null> {
+    const state = this.readState();
+    if (!state || state.localPort !== localPort) {
+      return null;
+    }
+
+    if (state.mode === 'tailscale') {
+      const tsUrl = await this.probeTailscaleFunnelUrl();
+      if (tsUrl) {
+        this.mode = 'tailscale';
+        this.publicUrl = tsUrl;
+        this.connected = true;
+        this.detachedPid = null;
+        this.startedAt = state.startedAt;
+        this.lastError = null;
+        return this.getStatus();
+      }
+      this.clearState();
+      return null;
+    }
+
+    if (state.pid && isPidAlive(state.pid)) {
+      this.mode = state.mode;
+      this.detachedPid = state.pid;
+      this.startedAt = state.startedAt;
+      this.recentLogs = readTailLines(state.logFile || DETACHED_LOG_FILE, 60);
+      this.publicUrl = state.publicUrl;
+      if (!this.publicUrl && this.mode === 'quick') {
+        for (const l of this.recentLogs) {
+          const u = extractCloudflareUrl(l);
+          if (u) this.publicUrl = u;
+        }
+      }
+      if (!this.publicUrl && this.mode === 'ngrok') {
+        this.publicUrl = await this.probeNgrokApiUrl();
+      }
+      this.connected = Boolean(
+        this.publicUrl ||
+        this.mode === 'token' ||
+        this.recentLogs.some((l) => l.includes('Registered tunnel connection')),
+      );
+      this.lastError = null;
+      return this.getStatus();
+    }
+
+    this.clearState();
+    return null;
+  }
+
   getStatus(): TunnelStatus {
     const tools = this.getToolPaths();
+    let running = false;
+    let pid: number | null = null;
+    let detached = false;
+
+    if (this.mode === 'tailscale' && this.connected) {
+      running = true;
+      detached = true;
+    } else if (this.child && !this.child.killed) {
+      running = true;
+      pid = this.child.pid ?? null;
+    } else if (this.detachedPid && isPidAlive(this.detachedPid)) {
+      running = true;
+      pid = this.detachedPid;
+      detached = true;
+      this.recentLogs = readTailLines(DETACHED_LOG_FILE, 50);
+    } else if (this.detachedPid) {
+      // detached process died
+      this.detachedPid = null;
+      this.connected = false;
+      this.publicUrl = null;
+      this.mode = null;
+      this.clearState();
+    }
+
     return {
+      provider: running ? this.getProviderName() : 'none',
       cloudflaredInstalled: Boolean(tools.cloudflaredPath),
       cloudflaredPath: tools.cloudflaredPath,
       ngrokInstalled: Boolean(tools.ngrokPath),
       tailscaleInstalled: Boolean(tools.tailscalePath),
-      running: Boolean(this.child && !this.child.killed),
-      connected: Boolean(this.child && !this.child.killed && this.connected),
-      mode: this.mode,
-      publicUrl: this.publicUrl,
-      pid: this.child?.pid ?? null,
-      startedAt: this.startedAt,
+      running,
+      connected: running && this.connected,
+      detached,
+      mode: running ? this.mode : null,
+      publicUrl: running ? this.publicUrl : null,
+      pid,
+      startedAt: running ? this.startedAt : null,
       recentLogs: [...this.recentLogs],
       lastError: this.lastError,
     };
@@ -111,7 +299,7 @@ export class TunnelManager {
       const wingetPath = resolveExecutable('winget');
       if (!path.isAbsolute(wingetPath)) {
         throw new Error(
-          'winget is not available. Please install cloudflared manually via "winget install --id Cloudflare.cloudflared" or from Cloudflare downloads.',
+          'winget is not available. Please install cloudflared manually from Cloudflare downloads.',
         );
       }
       const res = await runProcess(
@@ -124,10 +312,7 @@ export class TunnelManager {
           '--accept-source-agreements',
           '--accept-package-agreements',
         ],
-        {
-          timeoutMs: 180_000,
-          maxOutputBytes: 512 * 1024,
-        },
+        { timeoutMs: 180_000, maxOutputBytes: 512 * 1024 },
       );
       if (res.exitCode !== 0) {
         throw new Error(
@@ -161,11 +346,225 @@ export class TunnelManager {
     };
   }
 
-  async startCloudflared(options: {
+  private async probeNgrokApiUrl(): Promise<string | null> {
+    try {
+      const res = await fetch('http://127.0.0.1:4040/api/tunnels', {
+        signal: AbortSignal.timeout(2000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        tunnels?: Array<{ public_url?: string; proto?: string }>;
+      };
+      const httpsTunnel = data.tunnels?.find((t) => t.public_url?.startsWith('https://'));
+      return httpsTunnel?.public_url || data.tunnels?.[0]?.public_url || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async probeTailscaleFunnelUrl(): Promise<string | null> {
+    const tools = this.getToolPaths();
+    if (!tools.tailscalePath) return null;
+    try {
+      const res = await runProcess(tools.tailscalePath, ['status', '--json'], {
+        timeoutMs: 6000,
+        maxOutputBytes: 256 * 1024,
+      });
+      if (res.exitCode !== 0 || !res.stdout.trim()) return null;
+      const json = JSON.parse(res.stdout) as { Self?: { DNSName?: string } };
+      const dns = (json.Self?.DNSName || '').replace(/\.$/, '');
+      if (!dns) return null;
+      return `https://${dns}`;
+    } catch {
+      return null;
+    }
+  }
+
+  private spawnDetachedProcess(binPath: string, args: string[]): number {
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    // Truncate previous daemon log so we parse fresh URL & connection state
+    fs.writeFileSync(DETACHED_LOG_FILE, '', 'utf8');
+    const outFd = fs.openSync(DETACHED_LOG_FILE, 'a');
+    const proc = spawn(binPath, args, {
+      detached: true,
+      stdio: ['ignore', outFd, outFd],
+      windowsHide: true,
+    });
+    proc.unref();
+    fs.closeSync(outFd);
+    if (!proc.pid) {
+      throw new Error(`无法启动独立隧道进程: ${binPath}`);
+    }
+    return proc.pid;
+  }
+
+  /**
+   * 统一隧道启动入口：支持 cloudflared (quick/token)、ngrok (静态域名)、tailscale (Funnel)
+   * 开启 keepAliveOnRestart 时以独立常驻进程运行，重启 MCP 服务不更换地址。
+   */
+  async startTunnel(options: {
     localPort: number;
     localHost?: string;
     mode: TunnelMode;
+    cloudflareToken?: string;
+    ngrokAuthToken?: string;
+    ngrokDomain?: string;
+    keepAliveOnRestart?: boolean;
+  }): Promise<TunnelStatus> {
+    // 如果已有同模式常驻隧道存活，直接复用（绝不换地址！）
+    const current = this.getStatus();
+    if (
+      current.running &&
+      current.mode === options.mode &&
+      (current.publicUrl || current.mode === 'token')
+    ) {
+      return current;
+    }
+
+    if (options.mode === 'ngrok') {
+      return this.startNgrok({
+        localPort: options.localPort,
+        localHost: options.localHost,
+        authToken: options.ngrokAuthToken,
+        domain: options.ngrokDomain,
+        keepAliveOnRestart: options.keepAliveOnRestart ?? true,
+      });
+    }
+
+    if (options.mode === 'tailscale') {
+      return this.startTailscaleFunnel(options.localPort);
+    }
+
+    return this.startCloudflared({
+      localPort: options.localPort,
+      localHost: options.localHost,
+      mode: options.mode,
+      token: options.cloudflareToken,
+      keepAliveOnRestart: options.keepAliveOnRestart ?? true,
+    });
+  }
+
+  async startNgrok(options: {
+    localPort: number;
+    localHost?: string;
+    authToken?: string;
+    domain?: string;
+    keepAliveOnRestart?: boolean;
+  }): Promise<TunnelStatus> {
+    const tools = this.getToolPaths();
+    if (!tools.ngrokPath) {
+      throw new Error(
+        '未检测到 ngrok。请先安装（macOS: brew install ngrok / Windows: winget install Ngrok.Ngrok）后重试。',
+      );
+    }
+
+    await this.stop();
+    const host = options.localHost === '0.0.0.0' ? '127.0.0.1' : (options.localHost ?? '127.0.0.1');
+    const args = ['http', `${host}:${options.localPort}`, '--log=stdout'];
+    const cleanDomain = (options.domain || '')
+      .trim()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/+$/, '');
+    if (cleanDomain) {
+      args.push(`--domain=${cleanDomain}`);
+    }
+    if (options.authToken && options.authToken.trim()) {
+      args.push(`--authtoken=${options.authToken.trim()}`);
+    }
+
+    this.mode = 'ngrok';
+    this.publicUrl = cleanDomain ? `https://${cleanDomain}` : null;
+    this.connected = false;
+    this.startedAt = new Date().toISOString();
+    this.recentLogs = [];
+    this.lastError = null;
+
+    const pid = this.spawnDetachedProcess(tools.ngrokPath, args);
+    this.detachedPid = pid;
+
+    const deadline = Date.now() + 18_000;
+    while (Date.now() < deadline && isPidAlive(pid)) {
+      const apiUrl = await this.probeNgrokApiUrl();
+      if (apiUrl) {
+        this.publicUrl = apiUrl;
+        this.connected = true;
+        break;
+      }
+      this.recentLogs = readTailLines(DETACHED_LOG_FILE, 50);
+      for (const l of this.recentLogs) {
+        const u = extractNgrokUrl(l);
+        if (u) {
+          this.publicUrl = u;
+          this.connected = true;
+        }
+        if (/ERR_NGROK|authentication failed|invalid authtoken/i.test(l)) {
+          this.lastError = l;
+        }
+      }
+      if (this.connected || this.lastError) break;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+
+    if (!isPidAlive(pid)) {
+      this.recentLogs = readTailLines(DETACHED_LOG_FILE, 50);
+      this.lastError =
+        this.lastError ||
+        this.recentLogs[this.recentLogs.length - 1] ||
+        'ngrok 进程异常退出，请检查 Authtoken 与静态域名配置。';
+      this.detachedPid = null;
+      this.mode = null;
+      this.connected = false;
+      return this.getStatus();
+    }
+
+    if (options.keepAliveOnRestart !== false) {
+      this.saveState(options.localPort);
+    }
+    return this.getStatus();
+  }
+
+  async startTailscaleFunnel(localPort: number): Promise<TunnelStatus> {
+    const tools = this.getToolPaths();
+    if (!tools.tailscalePath) {
+      throw new Error('未检测到 Tailscale CLI。请先安装并登录 Tailscale，开启 Funnel 后重试。');
+    }
+
+    await this.stop();
+    const res = await runProcess(tools.tailscalePath, ['funnel', '--bg', String(localPort)], {
+      timeoutMs: 25_000,
+      maxOutputBytes: 128 * 1024,
+    });
+    const combined = [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join('\n');
+    this.recentLogs = combined.split(/\r?\n/).slice(-50);
+
+    if (res.exitCode !== 0) {
+      this.lastError = combined || `tailscale funnel 执行失败 (exitCode=${res.exitCode})`;
+      throw new Error(this.lastError);
+    }
+
+    const url = await this.probeTailscaleFunnelUrl();
+    if (!url) {
+      this.lastError =
+        'Tailscale Funnel 已启动，但未能读取到 *.ts.net 域名，请确认已登录 Tailscale。';
+      throw new Error(this.lastError);
+    }
+
+    this.mode = 'tailscale';
+    this.publicUrl = url;
+    this.connected = true;
+    this.detachedPid = null;
+    this.startedAt = new Date().toISOString();
+    this.lastError = null;
+    this.saveState(localPort);
+    return this.getStatus();
+  }
+
+  async startCloudflared(options: {
+    localPort: number;
+    localHost?: string;
+    mode: 'quick' | 'token';
     token?: string;
+    keepAliveOnRestart?: boolean;
   }): Promise<TunnelStatus> {
     const tools = this.getToolPaths();
     if (!tools.cloudflaredPath) {
@@ -175,7 +574,6 @@ export class TunnelManager {
     }
 
     const host = options.localHost === '0.0.0.0' ? '127.0.0.1' : (options.localHost ?? '127.0.0.1');
-    // Use HTTP/2 over IPv4 TCP instead of QUIC/UDP so tunnels connect reliably behind VPNs/proxies/firewalls
     const args =
       options.mode === 'token'
         ? [
@@ -204,6 +602,8 @@ export class TunnelManager {
       throw new Error('Cloudflare Tunnel Token is required for mode="token".');
     }
 
+    const useDetached = options.keepAliveOnRestart !== false;
+
     const spawnOnce = async (): Promise<TunnelStatus> => {
       await this.stop();
       this.mode = options.mode;
@@ -212,6 +612,28 @@ export class TunnelManager {
       this.startedAt = new Date().toISOString();
       this.recentLogs = [];
       this.lastError = null;
+
+      if (useDetached) {
+        const pid = this.spawnDetachedProcess(tools.cloudflaredPath!, args);
+        this.detachedPid = pid;
+
+        const deadline = Date.now() + (options.mode === 'quick' ? 25_000 : 20_000);
+        while (Date.now() < deadline && isPidAlive(pid)) {
+          const lines = readTailLines(DETACHED_LOG_FILE, 80);
+          this.recentLogs = [];
+          for (const l of lines) this.pushLog(l);
+          const ready =
+            options.mode === 'quick' ? Boolean(this.publicUrl && this.connected) : this.connected;
+          const errText = this.lastError as string | null;
+          if (ready || errText?.includes('429')) break;
+          await new Promise((r) => setTimeout(r, 300));
+        }
+
+        if (isPidAlive(pid)) {
+          this.saveState(options.localPort);
+        }
+        return this.getStatus();
+      }
 
       const proc = spawn(tools.cloudflaredPath!, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -240,21 +662,13 @@ export class TunnelManager {
         }
       });
 
-      // Wait up to 25s for both the *.trycloudflare.com URL AND edge registration ("Registered tunnel connection")
-      if (options.mode === 'quick') {
-        const deadline = Date.now() + 25000;
-        while (
-          Date.now() < deadline &&
-          !(this.publicUrl && this.connected) &&
-          this.child === proc
-        ) {
-          await new Promise((r) => setTimeout(r, 250));
-        }
-      } else {
-        const deadline = Date.now() + 20000;
-        while (Date.now() < deadline && !this.connected && this.child === proc) {
-          await new Promise((r) => setTimeout(r, 250));
-        }
+      const deadline = Date.now() + (options.mode === 'quick' ? 25_000 : 20_000);
+      while (
+        Date.now() < deadline &&
+        !(options.mode === 'quick' ? this.publicUrl && this.connected : this.connected) &&
+        this.child === proc
+      ) {
+        await new Promise((r) => setTimeout(r, 250));
       }
 
       return this.getStatus();
@@ -269,7 +683,45 @@ export class TunnelManager {
     return first;
   }
 
+  /**
+   * 仅在 Node 进程退出时脱离隧道（不杀常驻进程、保留 tunnel-state.json 以便新进程秒接管）
+   */
+  detach(): void {
+    this.child = null;
+  }
+
   async stop(): Promise<TunnelStatus> {
+    if (this.mode === 'tailscale') {
+      const tools = this.getToolPaths();
+      if (tools.tailscalePath) {
+        await runProcess(tools.tailscalePath, ['funnel', '--https=443', 'off'], {
+          timeoutMs: 8000,
+          maxOutputBytes: 32 * 1024,
+        }).catch(() => null);
+      }
+    }
+
+    if (this.detachedPid && isPidAlive(this.detachedPid)) {
+      const pid = this.detachedPid;
+      try {
+        process.kill(pid, 'SIGTERM');
+      } catch {
+        // ignore
+      }
+      const deadline = Date.now() + 2000;
+      while (Date.now() < deadline && isPidAlive(pid)) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      if (isPidAlive(pid)) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // ignore
+        }
+      }
+      this.detachedPid = null;
+    }
+
     if (this.child) {
       const proc = this.child;
       this.child = null;
@@ -285,6 +737,8 @@ export class TunnelManager {
         });
       });
     }
+
+    this.clearState();
     this.mode = null;
     this.publicUrl = null;
     this.connected = false;

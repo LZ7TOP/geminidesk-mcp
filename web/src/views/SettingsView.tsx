@@ -70,8 +70,16 @@ export function SettingsView({
   const [cloudGemini, setCloudGemini] = useState<CloudGeminiInfo | null>(null);
   const [stdioJson, setStdioJson] = useState('');
   const [httpJson, setHttpJson] = useState('');
+  const [tunnelProvider, setTunnelProvider] = useState<
+    'cloudflared' | 'ngrok' | 'tailscale' | 'custom'
+  >(config?.tunnel?.provider || 'cloudflared');
   const [cfToken, setCfToken] = useState('');
+  const [ngrokToken, setNgrokToken] = useState('');
+  const [ngrokDomain, setNgrokDomain] = useState(config?.tunnel?.ngrokDomain || '');
   const [customUrl, setCustomUrl] = useState(config?.tunnel?.customPublicUrl || '');
+  const [keepAliveOnRestart, setKeepAliveOnRestart] = useState(
+    config?.tunnel?.keepAliveOnRestart !== false,
+  );
   const [autoTunnel, setAutoTunnel] = useState(Boolean(config?.tunnel?.autoStartQuickTunnel));
   const [allowQueryToken, setAllowQueryToken] = useState(config?.http?.allowQueryToken !== false);
   const [tokenInput, setTokenInput] = useState(getStoredToken());
@@ -112,7 +120,10 @@ export function SettingsView({
 
   useEffect(() => {
     if (config) {
+      setTunnelProvider(config.tunnel.provider || 'cloudflared');
+      setNgrokDomain(config.tunnel.ngrokDomain || '');
       setCustomUrl(config.tunnel.customPublicUrl || '');
+      setKeepAliveOnRestart(config.tunnel.keepAliveOnRestart !== false);
       setAutoTunnel(Boolean(config.tunnel.autoStartQuickTunnel));
       setAllowQueryToken(config.http.allowQueryToken !== false);
       setAccessMode(config.accessMode);
@@ -150,10 +161,13 @@ export function SettingsView({
         method: 'PUT',
         body: JSON.stringify({
           tunnel: {
-            provider: customUrl.trim() ? 'custom' : 'cloudflared',
+            provider: tunnelProvider,
             customPublicUrl: customUrl.trim(),
+            ngrokDomain: ngrokDomain.trim(),
+            keepAliveOnRestart,
             autoStartQuickTunnel: autoTunnel,
             ...(cfToken.trim() ? { cloudflareToken: cfToken.trim() } : {}),
+            ...(ngrokToken.trim() ? { ngrokAuthToken: ngrokToken.trim() } : {}),
           },
           http: {
             allowQueryToken,
@@ -265,10 +279,10 @@ export function SettingsView({
                 </Badge>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                `cloudflared` 状态：
-                {tunnel?.cloudflaredInstalled
-                  ? `已安装 (${tunnel.cloudflaredPath || 'ready'})`
-                  : '未安装'}
+                隧道工具检测：cloudflared（{tunnel?.cloudflaredInstalled ? '已安装' : '未安装'}）·
+                ngrok（{tunnel?.ngrokInstalled ? '已安装' : '未安装'}）· Tailscale（
+                {tunnel?.tailscaleInstalled ? '已安装' : '未安装'}）
+                {tunnel?.detached ? ' · 独立常驻保护中（重启不换地址）' : ''}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -325,25 +339,105 @@ export function SettingsView({
                 <span>允许通过 URL `?token=...` 鉴权（适配无 Header 文本框的网页端表单）</span>
               </label>
 
-              <details className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-2.5">
-                <summary className="font-medium cursor-pointer text-slate-700 dark:text-slate-200">
-                  高级隧道选项（Zero Trust 固定隧道 / 自有域名反代）
-                </summary>
-                <div className="space-y-2.5 pt-2">
+              <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs">
+                <div className="font-medium text-slate-700 dark:text-slate-200">
+                  公网隧道模式（支持固定域名与重启保活）
+                </div>
+                <Select
+                  value={tunnelProvider}
+                  onChange={(v) =>
+                    setTunnelProvider(v as 'cloudflared' | 'ngrok' | 'tailscale' | 'custom')
+                  }
+                  options={[
+                    {
+                      value: 'cloudflared',
+                      label: 'Cloudflare 隧道（独立常驻 · 重启不换地址）',
+                      description: '免域名即开即用，或填 Zero Trust Token 绑定自有域名',
+                    },
+                    {
+                      value: 'ngrok',
+                      label: 'ngrok 静态域名（免费永久固定 · 无需买域名）',
+                      description: '绑定 *.ngrok-free.app 免费永久域名，电脑重启地址也不变',
+                    },
+                    {
+                      value: 'tailscale',
+                      label: 'Tailscale Funnel（免费永久固定 HTTPS）',
+                      description: '自动使用本机 *.ts.net 永久 HTTPS 域名',
+                    },
+                    {
+                      value: 'custom',
+                      label: '自有反向代理 / 自定义公网 URL',
+                      description: '由 Nginx / Caddy 等外部反代暴露',
+                    },
+                  ]}
+                />
+
+                {tunnelProvider === 'ngrok' && (
+                  <div className="space-y-2 pt-1">
+                    <label className="block space-y-1">
+                      <span className="text-slate-500">
+                        ngrok 免费静态域名（如 xxx.ngrok-free.app）
+                      </span>
+                      <input
+                        type="text"
+                        value={ngrokDomain}
+                        onChange={(e) => setNgrokDomain(e.target.value)}
+                        placeholder="your-static-name.ngrok-free.app"
+                        className={inputCls}
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-slate-500">
+                        ngrok Authtoken（
+                        {config?.tunnel?.hasNgrokAuthToken
+                          ? '已保存，留空保持不变'
+                          : '留空则使用本机 ngrok 默认配置'}
+                        ）
+                      </span>
+                      <input
+                        type="password"
+                        value={ngrokToken}
+                        onChange={(e) => setNgrokToken(e.target.value)}
+                        placeholder="可选，从 dashboard.ngrok.com 获取"
+                        className={inputCls}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {tunnelProvider === 'tailscale' && (
+                  <div className="rounded-lg bg-slate-100 dark:bg-slate-800/70 p-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+                    Tailscale Funnel 将直接把本地端口暴露到你的永久{' '}
+                    <code className="font-mono">https://&lt;设备名&gt;.&lt;tailnet&gt;.ts.net</code>{' '}
+                    地址。
+                    {!tunnel?.tailscaleInstalled && (
+                      <div className="mt-1 text-amber-600 dark:text-amber-400">
+                        当前未检测到 tailscale CLI，请先安装并登录 Tailscale 客户端。
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {tunnelProvider === 'cloudflared' && (
+                  <div className="space-y-2 pt-1">
+                    <label className="block space-y-1">
+                      <span className="text-slate-500">
+                        Cloudflare Zero Trust Token（可选，留空自动使用独立常驻临时隧道）
+                      </span>
+                      <input
+                        type="password"
+                        value={cfToken}
+                        onChange={(e) => setCfToken(e.target.value)}
+                        placeholder="可选"
+                        className={inputCls}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {(tunnelProvider === 'custom' || tunnelProvider === 'cloudflared') && (
                   <label className="block space-y-1">
-                    <span className="text-slate-500">
-                      Cloudflare Zero Trust Token（留空用免费临时域名）
-                    </span>
-                    <input
-                      type="password"
-                      value={cfToken}
-                      onChange={(e) => setCfToken(e.target.value)}
-                      placeholder="可选"
-                      className={inputCls}
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-slate-500">自有 HTTPS 公网 URL</span>
+                    <span className="text-slate-500">自有 HTTPS 公网 URL（可选）</span>
                     <input
                       type="text"
                       value={customUrl}
@@ -352,16 +446,26 @@ export function SettingsView({
                       className={inputCls}
                     />
                   </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoTunnel}
-                      onChange={(e) => setAutoTunnel(e.target.checked)}
-                    />
-                    <span>每次后台服务启动时自动拉起 Cloudflare 隧道</span>
-                  </label>
-                </div>
-              </details>
+                )}
+
+                <label className="flex items-center gap-2 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={keepAliveOnRestart}
+                    onChange={(e) => setKeepAliveOnRestart(e.target.checked)}
+                  />
+                  <span>重启 MCP 服务时保留后台隧道进程（不更换公网地址，推荐开启）</span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoTunnel}
+                    onChange={(e) => setAutoTunnel(e.target.checked)}
+                  />
+                  <span>每次后台服务启动时自动拉起公网隧道</span>
+                </label>
+              </div>
 
               <button
                 type="button"

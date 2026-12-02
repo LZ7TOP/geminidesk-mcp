@@ -102,9 +102,12 @@ export interface McpConfig {
     requireConfirm: boolean;
   };
   tunnel: {
-    provider: 'cloudflared' | 'custom';
+    provider: 'cloudflared' | 'ngrok' | 'tailscale' | 'custom';
     customPublicUrl: string;
     cloudflareToken?: string;
+    ngrokAuthToken?: string;
+    ngrokDomain: string;
+    keepAliveOnRestart: boolean;
     autoStartQuickTunnel: boolean;
   };
   http: {
@@ -781,7 +784,10 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
     },
     tunnel: {
       provider:
-        fileTunnel.provider === 'custom' || fileTunnel.provider === 'cloudflared'
+        fileTunnel.provider === 'custom' ||
+        fileTunnel.provider === 'cloudflared' ||
+        fileTunnel.provider === 'ngrok' ||
+        fileTunnel.provider === 'tailscale'
           ? fileTunnel.provider
           : 'cloudflared',
       customPublicUrl:
@@ -792,6 +798,18 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
         (typeof fileTunnel.cloudflareToken === 'string' && fileTunnel.cloudflareToken.trim()
           ? fileTunnel.cloudflareToken.trim()
           : undefined),
+      ngrokAuthToken:
+        process.env.MCP_NGROK_AUTHTOKEN ??
+        (typeof fileTunnel.ngrokAuthToken === 'string' && fileTunnel.ngrokAuthToken.trim()
+          ? fileTunnel.ngrokAuthToken.trim()
+          : undefined),
+      ngrokDomain:
+        process.env.MCP_NGROK_DOMAIN ??
+        (typeof fileTunnel.ngrokDomain === 'string' ? fileTunnel.ngrokDomain.trim() : ''),
+      keepAliveOnRestart: parseBooleanEnv(
+        process.env.MCP_TUNNEL_KEEP_ALIVE,
+        typeof fileTunnel.keepAliveOnRestart === 'boolean' ? fileTunnel.keepAliveOnRestart : true,
+      ),
       autoStartQuickTunnel: parseBooleanEnv(
         process.env.MCP_AUTO_TUNNEL,
         typeof fileTunnel.autoStartQuickTunnel === 'boolean'
@@ -852,9 +870,12 @@ export interface ConfigPatch {
   audit?: Partial<McpConfig['audit']>;
   ui?: Partial<McpConfig['ui']>;
   tunnel?: {
-    provider?: 'cloudflared' | 'custom';
+    provider?: 'cloudflared' | 'ngrok' | 'tailscale' | 'custom';
     customPublicUrl?: string;
     cloudflareToken?: string;
+    ngrokAuthToken?: string;
+    ngrokDomain?: string;
+    keepAliveOnRestart?: boolean;
     autoStartQuickTunnel?: boolean;
   };
   http?: {
@@ -869,8 +890,9 @@ export type SanitizedMcpConfig = Omit<McpConfig, 'http' | 'mysql' | 'tunnel'> & 
   mysql: Omit<McpConfig['mysql'], 'profiles'> & {
     profiles: SanitizedMysqlProfile[];
   };
-  tunnel: Omit<McpConfig['tunnel'], 'cloudflareToken'> & {
+  tunnel: Omit<McpConfig['tunnel'], 'cloudflareToken' | 'ngrokAuthToken'> & {
     hasCloudflareToken: boolean;
+    hasNgrokAuthToken: boolean;
   };
   http: Omit<McpConfig['http'], 'authToken'> & { hasAuthToken: boolean };
 };
@@ -903,7 +925,7 @@ export class ConfigStore {
   getSanitized(): SanitizedMcpConfig {
     const { authToken, ...httpRest } = this.current.http;
     const { profiles, ...mysqlRest } = this.current.mysql;
-    const { cloudflareToken, ...tunnelRest } = this.current.tunnel;
+    const { cloudflareToken, ngrokAuthToken, ...tunnelRest } = this.current.tunnel;
     return {
       ...this.current,
       mysql: {
@@ -916,6 +938,7 @@ export class ConfigStore {
       tunnel: {
         ...tunnelRest,
         hasCloudflareToken: Boolean(cloudflareToken),
+        hasNgrokAuthToken: Boolean(ngrokAuthToken),
       },
       http: {
         ...httpRest,
@@ -1050,8 +1073,17 @@ export class ConfigStore {
         ...(patch.tunnel?.autoStartQuickTunnel !== undefined
           ? { autoStartQuickTunnel: patch.tunnel.autoStartQuickTunnel }
           : {}),
+        ...(patch.tunnel?.keepAliveOnRestart !== undefined
+          ? { keepAliveOnRestart: patch.tunnel.keepAliveOnRestart }
+          : {}),
         ...(patch.tunnel?.cloudflareToken !== undefined
           ? { cloudflareToken: patch.tunnel.cloudflareToken.trim() || undefined }
+          : {}),
+        ...(patch.tunnel?.ngrokAuthToken !== undefined
+          ? { ngrokAuthToken: patch.tunnel.ngrokAuthToken.trim() || undefined }
+          : {}),
+        ...(patch.tunnel?.ngrokDomain !== undefined
+          ? { ngrokDomain: patch.tunnel.ngrokDomain.trim() }
           : {}),
       },
       http: {
@@ -1098,6 +1130,9 @@ export class ConfigStore {
         provider: this.current.tunnel.provider,
         customPublicUrl: this.current.tunnel.customPublicUrl,
         cloudflareToken: this.current.tunnel.cloudflareToken ?? '',
+        ngrokAuthToken: this.current.tunnel.ngrokAuthToken ?? '',
+        ngrokDomain: this.current.tunnel.ngrokDomain,
+        keepAliveOnRestart: this.current.tunnel.keepAliveOnRestart,
         autoStartQuickTunnel: this.current.tunnel.autoStartQuickTunnel,
       },
       http: {
@@ -1295,7 +1330,10 @@ export class ConfigStore {
           : {}),
       },
       tunnel: {
-        ...(fileTunnel.provider === 'custom' || fileTunnel.provider === 'cloudflared'
+        ...(fileTunnel.provider === 'custom' ||
+        fileTunnel.provider === 'cloudflared' ||
+        fileTunnel.provider === 'ngrok' ||
+        fileTunnel.provider === 'tailscale'
           ? { provider: fileTunnel.provider }
           : {}),
         ...(typeof fileTunnel.customPublicUrl === 'string'
@@ -1303,6 +1341,15 @@ export class ConfigStore {
           : {}),
         ...(typeof fileTunnel.cloudflareToken === 'string'
           ? { cloudflareToken: fileTunnel.cloudflareToken }
+          : {}),
+        ...(typeof fileTunnel.ngrokAuthToken === 'string'
+          ? { ngrokAuthToken: fileTunnel.ngrokAuthToken }
+          : {}),
+        ...(typeof fileTunnel.ngrokDomain === 'string'
+          ? { ngrokDomain: fileTunnel.ngrokDomain }
+          : {}),
+        ...(typeof fileTunnel.keepAliveOnRestart === 'boolean'
+          ? { keepAliveOnRestart: fileTunnel.keepAliveOnRestart }
           : {}),
         ...(typeof fileTunnel.autoStartQuickTunnel === 'boolean'
           ? { autoStartQuickTunnel: fileTunnel.autoStartQuickTunnel }

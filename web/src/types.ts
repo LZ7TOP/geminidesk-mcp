@@ -88,10 +88,14 @@ export interface SanitizedConfig {
     requireConfirm: boolean;
   };
   tunnel: {
-    provider: 'cloudflared' | 'custom';
+    provider: 'cloudflared' | 'ngrok' | 'tailscale' | 'custom';
     customPublicUrl: string;
     hasCloudflareToken?: boolean;
     cloudflareToken?: string;
+    hasNgrokAuthToken?: boolean;
+    ngrokAuthToken?: string;
+    ngrokDomain?: string;
+    keepAliveOnRestart?: boolean;
     autoStartQuickTunnel: boolean;
   };
   http: {
@@ -120,12 +124,15 @@ export interface DaemonStatus {
 }
 
 export interface TunnelStatus {
-  provider?: 'cloudflared' | 'none';
+  provider?: 'cloudflared' | 'ngrok' | 'tailscale' | 'none';
   running: boolean;
   connected?: boolean;
+  detached?: boolean;
   cloudflaredInstalled: boolean;
   cloudflaredPath: string | null;
-  mode: 'quick' | 'token' | 'none';
+  ngrokInstalled?: boolean;
+  tailscaleInstalled?: boolean;
+  mode: 'quick' | 'token' | 'ngrok' | 'tailscale' | 'none' | null;
   publicUrl: string | null;
   pid: number | null;
   startedAt: string | null;
