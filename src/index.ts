@@ -1,0 +1,1680 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs/promises';
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { ConfigStore, loadConfig, type ConfigPatch, type McpConfig } from './config.js';
+import { createMcpServerBundle } from './server.js';
+import { AuditLogger, type AuditCategory } from './utils/audit.js';
+import {
+  getDaemonStatus,
+  installDaemon,
+  readDaemonLogs,
+  restartDaemon,
+  uninstallDaemon,
+} from './utils/daemon.js';
+import { runProcess, startShellCommandStream, type StreamCommandHandle } from './utils/exec.js';
+import { runtimeLogger } from './utils/logger.js';
+import {
+  assertCommandAllowed,
+  assertFeatureEnabled,
+  resolveAuthorizedPath,
+} from './utils/security.js';
+import { TunnelManager } from './utils/tunnel.js';
+
+const MAX_JSON_BODY_BYTES = 24 * 1024 * 1024;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR_CANDIDATES = [
+  path.join(__dirname, 'public'),
+  path.resolve(__dirname, '../dist/public'),
+];
+
+const STATIC_MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
+  '.map': 'application/json; charset=utf-8',
+};
+
+async function resolvePublicFile(relativePath: string): Promise<string | null> {
+  const safeRel = relativePath.replace(/^\/+/, '');
+  for (const baseDir of PUBLIC_DIR_CANDIDATES) {
+    const candidate = path.resolve(baseDir, safeRel);
+    if (candidate !== baseDir && !candidate.startsWith(`${baseDir}${path.sep}`)) continue;
+    try {
+      const st = await fs.stat(candidate);
+      if (st.isFile()) return candidate;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function buildCloudGeminiInfo(cfg: McpConfig, tunnelManager: TunnelManager) {
+  const tunnelStatus = tunnelManager.getStatus();
+  const publicBase = (
+    tunnelStatus.publicUrl ||
+    cfg.tunnel.customPublicUrl ||
+    `http://${cfg.http.host}:${cfg.http.port}`
+  ).replace(/\/+$/, '');
+
+  const streamableUrl = `${publicBase}${cfg.http.path}`;
+  const sseUrl = `${publicBase}/sse`;
+  const querySuffix =
+    cfg.http.authToken && cfg.http.allowQueryToken
+      ? `?token=${encodeURIComponent(cfg.http.authToken)}`
+      : '';
+
+  return {
+    hasPublicHttps: publicBase.startsWith('https://'),
+    publicBase,
+    streamableUrl,
+    streamableUrlWithToken: `${streamableUrl}${querySuffix}`,
+    sseUrl,
+    sseUrlWithToken: `${sseUrl}${querySuffix}`,
+    hasAuthToken: Boolean(cfg.http.authToken),
+    allowQueryToken: cfg.http.allowQueryToken,
+  };
+}
+
+async function runMcpSelfTest(cfg: McpConfig) {
+  const startedAt = Date.now();
+  const localHost = cfg.http.host === '0.0.0.0' ? '127.0.0.1' : cfg.http.host;
+  const localMcpUrl = `http://${localHost}:${cfg.http.port}${cfg.http.path}`;
+  const headers: Record<string, string> = {};
+  if (cfg.http.authToken) {
+    headers.Authorization = `Bearer ${cfg.http.authToken}`;
+  }
+
+  const transport = new StreamableHTTPClientTransport(new URL(localMcpUrl), {
+    requestInit: { headers },
+  });
+  const client = new Client({ name: 'local-selftest', version: '1.2.0' });
+  await client.connect(transport);
+  const listRes = await client.listTools();
+  await transport.terminateSession().catch(() => {});
+  await client.close();
+
+  const sseCtrl = new AbortController();
+  const sseResp = await fetch(`http://${localHost}:${cfg.http.port}/sse`, {
+    headers,
+    signal: sseCtrl.signal,
+  });
+  const sseOk = sseResp.status === 200;
+  sseCtrl.abort();
+
+  return {
+    ok: true,
+    durationMs: Date.now() - startedAt,
+    streamableHttp: {
+      ok: true,
+      url: localMcpUrl,
+      toolCount: listRes.tools.length,
+    },
+    sseEndpoint: {
+      ok: sseOk,
+      status: sseResp.status,
+      url: `http://${localHost}:${cfg.http.port}/sse`,
+    },
+  };
+}
+
+function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {
+  if (res.headersSent) return;
+  res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data));
+}
+
+function sendJsonRpcError(
+  res: ServerResponse,
+  statusCode: number,
+  code: number,
+  message: string,
+): void {
+  sendJson(res, statusCode, {
+    jsonrpc: '2.0',
+    error: { code, message },
+    id: null,
+  });
+}
+
+function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+
+    req.on('data', (chunk: Buffer) => {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_JSON_BODY_BYTES) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      if (!raw) {
+        resolve(undefined);
+        return;
+      }
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('Invalid JSON body'));
+      }
+    });
+
+    req.on('error', (err) => reject(err));
+  });
+}
+
+function safeCompareTokens(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function verifyAuthToken(req: IncomingMessage, url: URL, cfg: McpConfig): boolean {
+  const expectedToken = cfg.http.authToken;
+  if (!expectedToken) return true;
+
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith('Bearer ')) {
+    if (safeCompareTokens(authHeader.slice('Bearer '.length).trim(), expectedToken)) {
+      return true;
+    }
+  }
+
+  const apiKeyHeader = req.headers['x-api-key'];
+  const apiKey = Array.isArray(apiKeyHeader) ? apiKeyHeader[0] : apiKeyHeader;
+  if (apiKey && safeCompareTokens(apiKey.trim(), expectedToken)) {
+    return true;
+  }
+
+  if (cfg.http.allowQueryToken) {
+    const queryToken = url.searchParams.get('token');
+    if (queryToken && safeCompareTokens(queryToken.trim(), expectedToken)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function applyCorsHeaders(
+  req: IncomingMessage,
+  res: ServerResponse,
+  allowedOrigins: string[],
+): void {
+  const origin = req.headers.origin;
+  if (!origin || allowedOrigins.length === 0) return;
+  if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigins.includes('*') ? '*' : origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-API-Key, Mcp-Session-Id',
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
+  }
+}
+
+async function serveStaticFile(
+  res: ServerResponse,
+  relativePath: string,
+  contentType: string,
+): Promise<boolean> {
+  const filePath = await resolvePublicFile(relativePath);
+  if (!filePath) return false;
+  const content = await fs.readFile(filePath);
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Cache-Control': 'no-store',
+  });
+  res.end(content);
+  return true;
+}
+
+function writeSseEvent(res: ServerResponse, event: string, data: unknown): void {
+  if (res.writableEnded || res.destroyed) return;
+  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+function parseToolResultPayload(result: {
+  isError?: boolean;
+  content: Array<{ type: string; text?: string }>;
+}) {
+  const text = result.content.find((c) => c.type === 'text')?.text ?? '';
+  if (result.isError) {
+    return { ok: false, error: text, raw: result };
+  }
+  try {
+    return { ok: true, data: JSON.parse(text), raw: result };
+  } catch {
+    return { ok: true, data: text, raw: result };
+  }
+}
+
+async function handleDaemonCli(argv: string[]): Promise<boolean> {
+  if (argv[0] !== 'daemon') return false;
+  const sub = argv[1] ?? 'status';
+  const cfg = loadConfig(argv.slice(2));
+  const store = new ConfigStore(cfg);
+
+  if (sub === 'status') {
+    const status = await getDaemonStatus();
+    console.log(JSON.stringify(status, null, 2));
+    return true;
+  }
+  if (sub === 'install') {
+    const status = await installDaemon({
+      port: cfg.http.port,
+      host: cfg.http.host,
+      saveConfigFn: (targetPath) => store.saveToFile(targetPath),
+    });
+    console.log(JSON.stringify(status, null, 2));
+    return true;
+  }
+  if (sub === 'uninstall') {
+    const status = await uninstallDaemon();
+    console.log(JSON.stringify(status, null, 2));
+    return true;
+  }
+  if (sub === 'restart') {
+    const status = await restartDaemon();
+    console.log(JSON.stringify(status, null, 2));
+    return true;
+  }
+  if (sub === 'logs') {
+    const logs = await readDaemonLogs(120);
+    console.log('=== STDOUT ===\n' + logs.stdout + '\n=== STDERR ===\n' + logs.stderr);
+    return true;
+  }
+
+  throw new Error(
+    `Unknown daemon subcommand "${sub}". Use: install | uninstall | status | restart | logs.`,
+  );
+}
+
+async function startStdioServer(configStore: ConfigStore, audit: AuditLogger): Promise<void> {
+  const { server } = createMcpServerBundle(configStore, audit);
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  const cfg = configStore.get();
+  runtimeLogger.info(
+    'stdio',
+    `已启动 (accessMode=${cfg.accessMode}, allowedRoots=${cfg.allowedRoots.join(',')})`,
+  );
+
+  const shutdown = async () => {
+    configStore.stopWatching();
+    await server.close().catch(() => {});
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Promise<void> {
+  const uiBundle = createMcpServerBundle(configStore, audit);
+  const tunnelManager = new TunnelManager();
+  const activeTerminalRuns = new Map<string, StreamCommandHandle>();
+  const sessions = new Map<
+    string,
+    {
+      transport: StreamableHTTPServerTransport;
+      closeServer: () => Promise<void>;
+    }
+  >();
+  const sseSessions = new Map<
+    string,
+    {
+      transport: SSEServerTransport;
+      closeServer: () => Promise<void>;
+    }
+  >();
+
+  const httpServer = http.createServer(async (req, res) => {
+    const cfg = configStore.get();
+    try {
+      applyCorsHeaders(req, res, cfg.http.corsOrigins);
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+
+      // Public health check
+      if (req.method === 'GET' && url.pathname === '/health') {
+        const tunnelStatus = tunnelManager.getStatus();
+        sendJson(res, 200, {
+          status: 'ok',
+          version: '1.2.0',
+          transports: ['streamable-http', 'sse'],
+          endpoints: {
+            streamableHttp: cfg.http.path,
+            sse: '/sse',
+            messages: '/messages',
+          },
+          uiEnabled: cfg.ui.enabled,
+          stateless: cfg.http.stateless,
+          accessMode: cfg.accessMode,
+          activeSessions: sessions.size + sseSessions.size,
+          publicUrl: tunnelStatus.publicUrl || cfg.tunnel.customPublicUrl || null,
+        });
+        return;
+      }
+
+      // OAuth / Resource metadata probe compatibility for web MCP clients
+      if (req.method === 'GET' && url.pathname.startsWith('/.well-known/')) {
+        sendJson(res, 404, {
+          error: 'OAuth not required',
+          authModes: cfg.http.authToken
+            ? ['bearer', 'x-api-key', ...(cfg.http.allowQueryToken ? ['query-token'] : [])]
+            : ['none'],
+        });
+        return;
+      }
+
+      // Built-in Web Console static assets
+      if (cfg.ui.enabled && req.method === 'GET') {
+        if (url.pathname === '/' || url.pathname === '/ui' || url.pathname === '/ui/') {
+          const served = await serveStaticFile(res, 'index.html', 'text/html; charset=utf-8');
+          if (!served) {
+            sendJson(res, 500, {
+              error: 'Web Console index.html not found. Run npm run build first.',
+            });
+          }
+          return;
+        }
+        if (url.pathname.startsWith('/assets/') || url.pathname === '/favicon.svg') {
+          const rel = url.pathname.slice(1);
+          const ext = path.extname(rel).toLowerCase();
+          const mime = STATIC_MIME_TYPES[ext] ?? 'application/octet-stream';
+          const served = await serveStaticFile(res, rel, mime);
+          if (!served) res.writeHead(404).end();
+          return;
+        }
+      }
+
+      // Web Console REST API routes (/api/*)
+      if (url.pathname.startsWith('/api/')) {
+        if (!cfg.ui.enabled) {
+          sendJson(res, 404, { ok: false, error: 'Web UI API is disabled.' });
+          return;
+        }
+        if (!verifyAuthToken(req, url, cfg)) {
+          res.writeHead(401, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'WWW-Authenticate': 'Bearer',
+          });
+          res.end(JSON.stringify({ ok: false, error: 'Unauthorized: Bearer token required' }));
+          return;
+        }
+
+        if (req.method === 'GET' && url.pathname === '/api/tools') {
+          sendJson(res, 200, {
+            ok: true,
+            tools: uiBundle.registry.listDescriptors(),
+          });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname.startsWith('/api/tools/')) {
+          const toolName = decodeURIComponent(url.pathname.slice('/api/tools/'.length));
+          if (!uiBundle.registry.has(toolName)) {
+            sendJson(res, 404, { ok: false, error: `Unknown tool: ${toolName}` });
+            return;
+          }
+          const body = ((await readJsonBody(req)) ?? {}) as Record<string, unknown>;
+          const startedAt = Date.now();
+          const result = await uiBundle.registry.invokeFromUi(toolName, body);
+          const parsed = parseToolResultPayload(result);
+          sendJson(res, parsed.ok ? 200 : 400, {
+            ...parsed,
+            durationMs: Date.now() - startedAt,
+          });
+          return;
+        }
+
+        // File Download / Upload / Archive endpoints for Web Console
+        if (req.method === 'GET' && url.pathname === '/api/files/download') {
+          const rawPath = url.searchParams.get('path') ?? '';
+          try {
+            assertFeatureEnabled(cfg.filesystem.read, 'filesystem.read');
+            const targetPath = await resolveAuthorizedPath(rawPath, cfg);
+            const stat = await fs.stat(targetPath);
+            if (!stat.isFile()) {
+              sendJson(res, 400, { ok: false, error: 'Only regular files can be downloaded.' });
+              return;
+            }
+            const buf = await fs.readFile(targetPath);
+            const fileName = encodeURIComponent(path.basename(targetPath));
+            res.writeHead(200, {
+              'Content-Type': 'application/octet-stream',
+              'Content-Length': String(buf.length),
+              'Content-Disposition': `attachment; filename*=UTF-8''${fileName}`,
+            });
+            res.end(buf);
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        // Stream a zip of the given paths without touching disk (paths are resolved against policy first)
+        if (req.method === 'GET' && url.pathname === '/api/files/zip') {
+          const rawPaths = url.searchParams.getAll('paths');
+          if (rawPaths.length === 0) {
+            sendJson(res, 400, {
+              ok: false,
+              error: 'At least one "paths" query parameter is required.',
+            });
+            return;
+          }
+          const startedAt = Date.now();
+          try {
+            assertFeatureEnabled(cfg.filesystem.read, 'filesystem.read');
+            const resolvedInputs = await Promise.all(
+              rawPaths.map((p) => resolveAuthorizedPath(p, cfg)),
+            );
+            const commonParent = path.dirname(resolvedInputs[0]);
+            const relativeNames = resolvedInputs.map(
+              (p) => path.relative(commonParent, p) || path.basename(p),
+            );
+            const archiveName = `${path.basename(commonParent) || 'archive'}-${new Date()
+              .toISOString()
+              .slice(0, 19)
+              .replace(/[:T]/g, '-')}.zip`;
+
+            res.writeHead(200, {
+              'Content-Type': 'application/zip',
+              'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(archiveName)}`,
+              'Cache-Control': 'no-store',
+            });
+
+            await new Promise<void>((resolve, reject) => {
+              const child = spawn('zip', ['-r', '-q', '-', ...relativeNames], {
+                cwd: commonParent,
+                stdio: ['ignore', 'pipe', 'pipe'],
+              });
+              let stderr = '';
+              child.stderr?.on('data', (chunk: Buffer) => {
+                stderr += chunk.toString('utf8');
+              });
+              child.stdout?.pipe(res);
+              child.on('error', reject);
+              child.on('close', (code) => {
+                if (code === 0) resolve();
+                else reject(new Error(stderr.trim() || `zip exited with code ${code}`));
+              });
+              res.on('close', () => {
+                if (child.exitCode === null) child.kill('SIGTERM');
+              });
+            });
+            audit.record({
+              source: 'ui',
+              category: 'read',
+              action: 'files.zip',
+              args: { count: resolvedInputs.length, commonParent },
+              success: true,
+              durationMs: Date.now() - startedAt,
+            });
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            audit.record({
+              source: 'ui',
+              category: 'read',
+              action: 'files.zip',
+              args: { count: rawPaths.length },
+              success: false,
+              durationMs: Date.now() - startedAt,
+              error: msg,
+            });
+            if (res.headersSent) {
+              res.end();
+            } else {
+              sendJson(res, 400, { ok: false, error: msg });
+            }
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/files/upload') {
+          const startedAt = Date.now();
+          try {
+            assertFeatureEnabled(cfg.filesystem.write, 'filesystem.write');
+            const body = ((await readJsonBody(req)) ?? {}) as {
+              directory?: string;
+              filename?: string;
+              contentBase64?: string;
+              overwrite?: boolean;
+            };
+            if (!body.directory || !body.filename || typeof body.contentBase64 !== 'string') {
+              sendJson(res, 400, {
+                ok: false,
+                error: 'directory, filename, and contentBase64 are required.',
+              });
+              return;
+            }
+            const safeName = path.basename(body.filename);
+            const targetPath = await resolveAuthorizedPath(
+              path.join(body.directory, safeName),
+              cfg,
+            );
+            const data = Buffer.from(body.contentBase64, 'base64');
+            if (data.length > cfg.filesystem.maxWriteBytes) {
+              throw new Error(
+                `Upload exceeds maxWriteBytes (${cfg.filesystem.maxWriteBytes} bytes).`,
+              );
+            }
+            if (!body.overwrite) {
+              const exists = await fs
+                .access(targetPath)
+                .then(() => true)
+                .catch(() => false);
+              if (exists) throw new Error(`File already exists: ${targetPath}`);
+            }
+            await fs.mkdir(path.dirname(targetPath), { recursive: true });
+            await fs.writeFile(targetPath, data);
+            audit.record({
+              source: 'ui',
+              category: 'write',
+              action: 'files.upload',
+              args: { path: targetPath, size: data.length },
+              success: true,
+              durationMs: Date.now() - startedAt,
+            });
+            sendJson(res, 200, { ok: true, path: targetPath, size: data.length });
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            sendJson(res, 400, { ok: false, error: msg });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/files/archive') {
+          const startedAt = Date.now();
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as {
+              action?: 'zip' | 'unzip';
+              paths?: string[];
+              sourcePath?: string;
+              outputPath?: string;
+            };
+            if (body.action === 'zip') {
+              assertFeatureEnabled(cfg.filesystem.read, 'filesystem.read');
+              assertFeatureEnabled(cfg.filesystem.write, 'filesystem.write');
+              if (!body.paths || body.paths.length === 0 || !body.outputPath) {
+                throw new Error('paths and outputPath are required for zip.');
+              }
+              const resolvedInputs = await Promise.all(
+                body.paths.map((p) => resolveAuthorizedPath(p, cfg)),
+              );
+              const resolvedOut = await resolveAuthorizedPath(body.outputPath, cfg);
+              await fs.mkdir(path.dirname(resolvedOut), { recursive: true });
+              const commonParent = path.dirname(resolvedInputs[0]);
+              const relativeNames = resolvedInputs.map(
+                (p) => path.relative(commonParent, p) || path.basename(p),
+              );
+              const resProc = await runProcess('zip', ['-r', resolvedOut, ...relativeNames], {
+                cwd: commonParent,
+                timeoutMs: 60_000,
+                maxOutputBytes: 256 * 1024,
+              });
+              if (resProc.exitCode !== 0) {
+                throw new Error(resProc.stderr.trim() || `zip failed (${resProc.exitCode})`);
+              }
+              audit.record({
+                source: 'ui',
+                category: 'write',
+                action: 'files.zip',
+                args: { outputPath: resolvedOut, count: resolvedInputs.length },
+                success: true,
+                durationMs: Date.now() - startedAt,
+              });
+              sendJson(res, 200, { ok: true, outputPath: resolvedOut });
+              return;
+            }
+
+            if (body.action === 'unzip') {
+              assertFeatureEnabled(cfg.filesystem.write, 'filesystem.write');
+              if (!body.sourcePath || !body.outputPath) {
+                throw new Error('sourcePath and outputPath are required for unzip.');
+              }
+              const src = await resolveAuthorizedPath(body.sourcePath, cfg);
+              const dst = await resolveAuthorizedPath(body.outputPath, cfg);
+              await fs.mkdir(dst, { recursive: true });
+              const resProc =
+                src.endsWith('.tar.gz') || src.endsWith('.tgz')
+                  ? await runProcess('tar', ['-xzf', src, '-C', dst], {
+                      timeoutMs: 60_000,
+                      maxOutputBytes: 256 * 1024,
+                    })
+                  : await runProcess('unzip', ['-o', src, '-d', dst], {
+                      timeoutMs: 60_000,
+                      maxOutputBytes: 256 * 1024,
+                    });
+              if (resProc.exitCode !== 0) {
+                throw new Error(resProc.stderr.trim() || `extract failed (${resProc.exitCode})`);
+              }
+              audit.record({
+                source: 'ui',
+                category: 'write',
+                action: 'files.unzip',
+                args: { sourcePath: src, outputPath: dst },
+                success: true,
+                durationMs: Date.now() - startedAt,
+              });
+              sendJson(res, 200, { ok: true, outputPath: dst });
+              return;
+            }
+
+            throw new Error('action must be "zip" or "unzip".');
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        // Daemon management endpoints
+        if (req.method === 'GET' && url.pathname === '/api/daemon/status') {
+          sendJson(res, 200, { ok: true, daemon: await getDaemonStatus() });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/daemon/install') {
+          try {
+            const daemon = await installDaemon({
+              port: cfg.http.port,
+              host: cfg.http.host,
+              saveConfigFn: (target) => configStore.saveToFile(target),
+            });
+            audit.record({
+              source: 'ui',
+              category: 'control',
+              action: 'daemon.install',
+              args: { label: daemon.label },
+              success: true,
+              durationMs: 1,
+            });
+            sendJson(res, 200, { ok: true, daemon });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/daemon/uninstall') {
+          try {
+            const daemon = await uninstallDaemon();
+            audit.record({
+              source: 'ui',
+              category: 'control',
+              action: 'daemon.uninstall',
+              args: {},
+              success: true,
+              durationMs: 1,
+            });
+            sendJson(res, 200, { ok: true, daemon });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/daemon/restart') {
+          try {
+            const daemon = await restartDaemon();
+            sendJson(res, 200, { ok: true, daemon });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+        if (req.method === 'GET' && url.pathname === '/api/daemon/logs') {
+          const logs = await readDaemonLogs(150);
+          sendJson(res, 200, { ok: true, ...logs });
+          return;
+        }
+
+        // Tunnel management endpoints
+        if (req.method === 'GET' && url.pathname === '/api/tunnel/status') {
+          sendJson(res, 200, { ok: true, tunnel: tunnelManager.getStatus() });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/tunnel/install-cloudflared') {
+          try {
+            const result = await tunnelManager.installCloudflared();
+            sendJson(res, 200, {
+              ok: true,
+              output: result.output,
+              tunnel: tunnelManager.getStatus(),
+            });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/tunnel/start') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as {
+              mode?: 'quick' | 'token';
+              token?: string;
+            };
+            const mode = body.mode ?? (cfg.tunnel.cloudflareToken ? 'token' : 'quick');
+            const token = body.token ?? cfg.tunnel.cloudflareToken;
+            const tunnel = await tunnelManager.startCloudflared({
+              localPort: cfg.http.port,
+              localHost: cfg.http.host,
+              mode,
+              token,
+            });
+            audit.record({
+              source: 'ui',
+              category: 'control',
+              action: 'tunnel.start',
+              args: { mode, publicUrl: tunnel.publicUrl },
+              success: true,
+              durationMs: 1,
+            });
+            sendJson(res, 200, { ok: true, tunnel });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/tunnel/stop') {
+          const tunnel = await tunnelManager.stop();
+          audit.record({
+            source: 'ui',
+            category: 'control',
+            action: 'tunnel.stop',
+            args: {},
+            success: true,
+            durationMs: 1,
+          });
+          sendJson(res, 200, { ok: true, tunnel });
+          return;
+        }
+
+        // Generate Auth Token & Self-Test MCP Protocols
+        if (req.method === 'POST' && url.pathname === '/api/auth/generate-token') {
+          const body = ((await readJsonBody(req)) ?? {}) as { save?: boolean };
+          const token = `mcp_${randomBytes(20).toString('hex')}`;
+          configStore.update({ http: { authToken: token } });
+          if (body.save) {
+            configStore.saveToFile();
+          }
+          sendJson(res, 200, { ok: true, token, config: configStore.getSanitized() });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/mcp/selftest') {
+          try {
+            const result = await runMcpSelfTest(cfg);
+            sendJson(res, 200, result);
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        // One-Click Start & One-Click Stop orchestrators
+        if (req.method === 'POST' && url.pathname === '/api/quick/start') {
+          const startedAt = Date.now();
+          const body = ((await readJsonBody(req)) ?? {}) as {
+            ensureToken?: boolean;
+            startTunnel?: boolean;
+            runSelfTest?: boolean;
+          };
+          const steps: Array<{ key: string; label: string; ok: boolean; detail: string }> = [];
+          try {
+            let generatedToken: string | null = null;
+            let activeCfg = configStore.get();
+
+            // Step 1: Ensure authToken is set
+            if (body.ensureToken !== false && !activeCfg.http.authToken) {
+              generatedToken = `mcp_${randomBytes(20).toString('hex')}`;
+              activeCfg = configStore.update({ http: { authToken: generatedToken } });
+              configStore.saveToFile();
+              steps.push({
+                key: 'token',
+                label: '生成安全 Token',
+                ok: true,
+                detail: '已自动生成并保存鉴权密钥',
+              });
+            } else {
+              steps.push({
+                key: 'token',
+                label: '鉴权密钥校验',
+                ok: true,
+                detail: activeCfg.http.authToken ? '已配置安全 Token' : '当前为免鉴权模式',
+              });
+            }
+
+            // Step 2: Check daemon state
+            const daemon = await getDaemonStatus();
+            steps.push({
+              key: 'daemon',
+              label: 'HTTP / MCP 服务状态',
+              ok: true,
+              detail: daemon.running
+                ? `macOS launchd 守护运行中 (PID ${daemon.pid ?? '-'})`
+                : `HTTP 服务在线 (${activeCfg.http.host}:${activeCfg.http.port})`,
+            });
+
+            // Step 3: Start Cloudflare Tunnel
+            let tunnel = tunnelManager.getStatus();
+            if (body.startTunnel !== false) {
+              if (!tunnel.cloudflaredInstalled) {
+                await tunnelManager.installCloudflared();
+              }
+              if (!tunnel.running || !tunnel.publicUrl || !tunnel.connected) {
+                const mode = activeCfg.tunnel.cloudflareToken ? 'token' : 'quick';
+                tunnel = await tunnelManager.startCloudflared({
+                  localPort: activeCfg.http.port,
+                  localHost: activeCfg.http.host,
+                  mode,
+                  token: activeCfg.tunnel.cloudflareToken,
+                });
+              }
+              const tunnelOk = Boolean(
+                tunnel.running && (tunnel.connected || activeCfg.tunnel.customPublicUrl),
+              );
+              steps.push({
+                key: 'tunnel',
+                label: 'Cloudflare 公网 HTTPS 隧道',
+                ok: tunnelOk,
+                detail:
+                  !tunnel.running && tunnel.lastError
+                    ? tunnel.lastError
+                    : tunnel.publicUrl ||
+                      activeCfg.tunnel.customPublicUrl ||
+                      '隧道已启动，正在等待边缘节点注册',
+              });
+              if (!tunnel.running && tunnel.lastError) {
+                throw new Error(tunnel.lastError);
+              }
+            }
+
+            // Step 4: Protocol Self-test
+            let selftest: Awaited<ReturnType<typeof runMcpSelfTest>> | null = null;
+            if (body.runSelfTest !== false) {
+              selftest = await runMcpSelfTest(configStore.get());
+              steps.push({
+                key: 'selftest',
+                label: 'MCP 双协议自检',
+                ok: selftest.streamableHttp.ok && selftest.sseEndpoint.ok,
+                detail: `Streamable HTTP 与 SSE 均就绪 (${selftest.streamableHttp.toolCount} 个工具)`,
+              });
+            }
+
+            const cloudGemini = buildCloudGeminiInfo(configStore.get(), tunnelManager);
+            audit.record({
+              source: 'ui',
+              category: 'control',
+              action: 'quick.start',
+              args: {
+                hasPublicHttps: cloudGemini.hasPublicHttps,
+                generatedToken: Boolean(generatedToken),
+              },
+              success: true,
+              durationMs: Date.now() - startedAt,
+            });
+            runtimeLogger.info(
+              'quick',
+              `一键启动完成 (${Date.now() - startedAt}ms): ${cloudGemini.streamableUrl}`,
+            );
+            sendJson(res, 200, {
+              ok: true,
+              generatedToken,
+              daemon,
+              tunnel,
+              selftest,
+              cloudGemini,
+              steps,
+              config: configStore.getSanitized(),
+            });
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            audit.record({
+              source: 'ui',
+              category: 'control',
+              action: 'quick.start',
+              args: {},
+              success: false,
+              durationMs: Date.now() - startedAt,
+              error: msg,
+            });
+            runtimeLogger.error('quick', `一键启动失败: ${msg}`);
+            sendJson(res, 400, { ok: false, error: msg, steps });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/quick/stop') {
+          const startedAt = Date.now();
+          const body = ((await readJsonBody(req)) ?? {}) as {
+            stopTunnel?: boolean;
+            killTerminals?: boolean;
+            closeSessions?: boolean;
+          };
+          let killedTerminals = 0;
+          if (body.killTerminals !== false) {
+            for (const [runId, handle] of activeTerminalRuns.entries()) {
+              if (handle.cancel('quick-stop')) {
+                killedTerminals += 1;
+              }
+              activeTerminalRuns.delete(runId);
+            }
+          }
+
+          let closedSessions = 0;
+          if (body.closeSessions !== false) {
+            for (const [sid, session] of sessions.entries()) {
+              sessions.delete(sid);
+              await session.transport.close().catch(() => {});
+              await session.closeServer().catch(() => {});
+              closedSessions += 1;
+            }
+            for (const [sid, session] of sseSessions.entries()) {
+              sseSessions.delete(sid);
+              await session.transport.close().catch(() => {});
+              await session.closeServer().catch(() => {});
+              closedSessions += 1;
+            }
+          }
+
+          const tunnel =
+            body.stopTunnel !== false ? await tunnelManager.stop() : tunnelManager.getStatus();
+          const cloudGemini = buildCloudGeminiInfo(configStore.get(), tunnelManager);
+
+          audit.record({
+            source: 'ui',
+            category: 'control',
+            action: 'quick.stop',
+            args: { killedTerminals, closedSessions, tunnelStopped: !tunnel.running },
+            success: true,
+            durationMs: Date.now() - startedAt,
+          });
+          runtimeLogger.info(
+            'quick',
+            `一键关闭完成: 隧道已停用, 中止终端 ${killedTerminals} 个, 断开外部会话 ${closedSessions} 个`,
+          );
+
+          sendJson(res, 200, {
+            ok: true,
+            killedTerminals,
+            closedSessions,
+            tunnel,
+            cloudGemini,
+          });
+          return;
+        }
+
+        if (req.method === 'GET' && url.pathname === '/api/config') {
+          sendJson(res, 200, {
+            ok: true,
+            config: configStore.getSanitized(),
+          });
+          return;
+        }
+
+        if (req.method === 'PUT' && url.pathname === '/api/config') {
+          const patch = ((await readJsonBody(req)) ?? {}) as ConfigPatch;
+          const startedAt = Date.now();
+          try {
+            configStore.update(patch);
+            audit.record({
+              source: 'ui',
+              category: 'write',
+              action: 'config.update',
+              args: {
+                ...patch,
+                http: patch.http
+                  ? { ...patch.http, authToken: patch.http.authToken ? '***' : '' }
+                  : undefined,
+              },
+              success: true,
+              durationMs: Date.now() - startedAt,
+            });
+            sendJson(res, 200, {
+              ok: true,
+              config: configStore.getSanitized(),
+            });
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            audit.record({
+              source: 'ui',
+              category: 'write',
+              action: 'config.update',
+              args: patch,
+              success: false,
+              durationMs: Date.now() - startedAt,
+              error: message,
+            });
+            sendJson(res, 400, { ok: false, error: message });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/config/save') {
+          const body = ((await readJsonBody(req)) ?? {}) as { path?: string };
+          try {
+            const savedPath = configStore.saveToFile(body.path);
+            audit.record({
+              source: 'ui',
+              category: 'write',
+              action: 'config.save',
+              args: { savedPath },
+              success: true,
+              durationMs: 1,
+            });
+            sendJson(res, 200, { ok: true, savedPath });
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            sendJson(res, 400, { ok: false, error: message });
+          }
+          return;
+        }
+
+        if (req.method === 'GET' && url.pathname === '/api/audit') {
+          const limit = Number(url.searchParams.get('limit') ?? '100');
+          const sourceParam = url.searchParams.get('source');
+          const categoryParam = url.searchParams.get('category');
+          const statusParam = url.searchParams.get('status') ?? 'all';
+          const filter = url.searchParams.get('filter') ?? undefined;
+          const validCats = new Set(['read', 'write', 'delete', 'exec', 'control']);
+          const category =
+            categoryParam && validCats.has(categoryParam)
+              ? (categoryParam as AuditCategory)
+              : undefined;
+
+          const entries = audit.list({
+            limit: Number.isFinite(limit) ? limit : 100,
+            source: sourceParam === 'mcp' || sourceParam === 'ui' ? sourceParam : undefined,
+            category,
+            status: statusParam === 'success' || statusParam === 'error' ? statusParam : 'all',
+            filter,
+          });
+          sendJson(res, 200, { ok: true, stats: audit.stats(), entries });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/audit/cleanup') {
+          const body = ((await readJsonBody(req)) ?? {}) as {
+            olderThanDays?: number;
+            category?: AuditCategory;
+            status?: 'success' | 'error';
+            keepLatest?: number;
+          };
+          const result = audit.cleanup(body);
+          sendJson(res, 200, { ok: true, ...result, stats: audit.stats() });
+          return;
+        }
+
+        if (req.method === 'DELETE' && url.pathname === '/api/audit') {
+          const cleared = audit.clear();
+          sendJson(res, 200, { ok: true, cleared, stats: audit.stats() });
+          return;
+        }
+
+        // Live runtime logs SSE stream & reset
+        if (req.method === 'GET' && url.pathname === '/api/logs/stream') {
+          const limit = Number(url.searchParams.get('limit') ?? '200');
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+          });
+          writeSseEvent(res, 'snapshot', {
+            entries: runtimeLogger.list(Number.isFinite(limit) ? limit : 200),
+          });
+          const unsubscribe = runtimeLogger.subscribe((entry) => {
+            writeSseEvent(res, 'log', entry);
+          });
+          const heartbeat = setInterval(() => {
+            if (!res.writableEnded && !res.destroyed) {
+              res.write(': keepalive\n\n');
+            }
+          }, 15000);
+          req.on('close', () => {
+            clearInterval(heartbeat);
+            unsubscribe();
+          });
+          return;
+        }
+
+        if (req.method === 'DELETE' && url.pathname === '/api/logs/stream') {
+          const cleared = runtimeLogger.clear();
+          runtimeLogger.info('logs', `已清空运行日志缓冲区（共 ${cleared} 条）`);
+          sendJson(res, 200, { ok: true, cleared });
+          return;
+        }
+
+        // Real-time streaming terminal execution & kill
+        if (req.method === 'POST' && url.pathname === '/api/terminal/stream') {
+          const startedAt = Date.now();
+          let body: {
+            command?: string;
+            cwd?: string;
+            shell?: string;
+            timeoutMs?: number;
+            runId?: string;
+          } = {};
+          try {
+            body = ((await readJsonBody(req)) ?? {}) as typeof body;
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+            return;
+          }
+
+          const command = typeof body.command === 'string' ? body.command.trim() : '';
+          if (!command) {
+            sendJson(res, 400, { ok: false, error: 'command 不能为空' });
+            return;
+          }
+
+          let targetCwd = cfg.terminal.defaultCwd;
+          try {
+            assertCommandAllowed(command, cfg);
+            targetCwd = await resolveAuthorizedPath(body.cwd || cfg.terminal.defaultCwd, cfg);
+          } catch (err) {
+            sendJson(res, 403, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+            return;
+          }
+
+          const effectiveTimeout = Math.min(
+            Math.max(
+              Number(body.timeoutMs ?? cfg.terminal.timeoutMs) || cfg.terminal.timeoutMs,
+              100,
+            ),
+            300_000,
+          );
+
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+          });
+
+          const handle = startShellCommandStream(command, {
+            cwd: targetCwd,
+            shellPath: body.shell?.trim() || undefined,
+            timeoutMs: effectiveTimeout,
+            maxOutputBytes: cfg.terminal.maxOutputBytes,
+            runId:
+              typeof body.runId === 'string' && body.runId.trim() ? body.runId.trim() : undefined,
+            onChunk: (stream, text) => {
+              writeSseEvent(res, 'chunk', { runId: handle.runId, stream, text });
+            },
+          });
+
+          activeTerminalRuns.set(handle.runId, handle);
+          runtimeLogger.info(
+            'terminal',
+            `[${handle.runId.slice(0, 8)}] 执行: ${command} (cwd=${targetCwd})`,
+          );
+          writeSseEvent(res, 'start', {
+            runId: handle.runId,
+            command,
+            cwd: targetCwd,
+            startedAt: new Date(startedAt).toISOString(),
+          });
+
+          let clientClosed = false;
+          const heartbeat = setInterval(() => {
+            if (!res.writableEnded && !res.destroyed) {
+              res.write(': keepalive\n\n');
+            }
+          }, 15000);
+
+          req.on('close', () => {
+            clientClosed = true;
+            clearInterval(heartbeat);
+            if (activeTerminalRuns.has(handle.runId)) {
+              handle.cancel('client-disconnect');
+            }
+          });
+
+          try {
+            const result = await handle.promise;
+            audit.record({
+              source: 'ui',
+              category: 'exec',
+              action: 'terminal_exec',
+              args: { command, cwd: targetCwd },
+              success: result.exitCode === 0 && !result.timedOut,
+              durationMs: result.durationMs,
+              error: result.exitCode !== 0 ? `exit=${result.exitCode}` : undefined,
+            });
+            runtimeLogger.info(
+              'terminal',
+              `[${handle.runId.slice(0, 8)}] 结束 code=${result.exitCode ?? 'null'} duration=${result.durationMs}ms${result.timedOut ? ' timedOut=true' : ''}`,
+            );
+            if (!clientClosed) {
+              writeSseEvent(res, 'end', {
+                runId: handle.runId,
+                command,
+                cwd: targetCwd,
+                ...result,
+              });
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            audit.record({
+              source: 'ui',
+              category: 'exec',
+              action: 'terminal_exec',
+              args: { command, cwd: targetCwd },
+              success: false,
+              durationMs: Date.now() - startedAt,
+              error: msg,
+            });
+            runtimeLogger.error('terminal', `[${handle.runId.slice(0, 8)}] 失败: ${msg}`);
+            if (!clientClosed) {
+              writeSseEvent(res, 'error', { runId: handle.runId, error: msg });
+            }
+          } finally {
+            clearInterval(heartbeat);
+            activeTerminalRuns.delete(handle.runId);
+            if (!res.writableEnded) {
+              res.end();
+            }
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/terminal/kill') {
+          const body = ((await readJsonBody(req)) ?? {}) as { runId?: string };
+          const runId = typeof body.runId === 'string' ? body.runId.trim() : '';
+          const handle = runId ? activeTerminalRuns.get(runId) : undefined;
+          const killed = handle ? handle.cancel('user-kill') : false;
+          if (killed) {
+            runtimeLogger.warn('terminal', `[${runId.slice(0, 8)}] 收到用户中止信号`);
+          }
+          sendJson(res, 200, { ok: true, killed, runId });
+          return;
+        }
+
+        if (req.method === 'GET' && url.pathname === '/api/export-client-config') {
+          const entryScript = path.resolve(__dirname, 'index.js');
+          const rootArgs = cfg.allowedRoots.flatMap((r) => ['--allow-root', r]);
+          const nodeExe = process.execPath;
+          const cmdArgs = [
+            entryScript,
+            '--transport',
+            'stdio',
+            '--mode',
+            cfg.accessMode,
+            ...(cfg.accessMode === 'restricted' ? rootArgs : []),
+          ];
+          const stdioCommand = [nodeExe, ...cmdArgs]
+            .map((part) => (/\s/.test(part) ? `"${part}"` : part))
+            .join(' ');
+          const stdioConfig = {
+            mcpServers: {
+              'local-system-mcp': {
+                command: nodeExe,
+                args: cmdArgs,
+              },
+            },
+          };
+
+          const cloudGemini = buildCloudGeminiInfo(cfg, tunnelManager);
+          const httpConfig = {
+            mcpServers: {
+              'local-system-mcp': {
+                url: cloudGemini.streamableUrl,
+                ...(cfg.http.authToken
+                  ? { headers: { Authorization: `Bearer ${cfg.http.authToken}` } }
+                  : {}),
+              },
+            },
+          };
+
+          sendJson(res, 200, {
+            ok: true,
+            stdioCommand,
+            stdioConfig,
+            httpConfig,
+            cloudGemini,
+          });
+          return;
+        }
+
+        sendJson(res, 404, { ok: false, error: `Unknown API route: ${url.pathname}` });
+        return;
+      }
+
+      // Legacy SSE MCP Endpoints (/sse + /messages)
+      if (url.pathname === '/sse' && req.method === 'GET') {
+        if (!verifyAuthToken(req, url, cfg)) {
+          res.writeHead(401, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'WWW-Authenticate': 'Bearer',
+          });
+          res.end(JSON.stringify({ error: 'Unauthorized' }));
+          return;
+        }
+        const tokenParam = cfg.http.allowQueryToken ? url.searchParams.get('token') : null;
+        const messagesEndpoint = tokenParam
+          ? `/messages?token=${encodeURIComponent(tokenParam)}`
+          : '/messages';
+
+        const { server } = createMcpServerBundle(configStore, audit);
+        const sseTransport = new SSEServerTransport(messagesEndpoint, res);
+        let sseClosed = false;
+        const cleanupSse = () => {
+          if (sseClosed) return;
+          sseClosed = true;
+          sseSessions.delete(sseTransport.sessionId);
+          sseTransport.onclose = undefined;
+          server.close().catch(() => {});
+        };
+        sseSessions.set(sseTransport.sessionId, {
+          transport: sseTransport,
+          closeServer: () => server.close(),
+        });
+
+        sseTransport.onclose = cleanupSse;
+        res.on('close', cleanupSse);
+
+        await server.connect(sseTransport);
+        return;
+      }
+
+      if (url.pathname === '/messages' && req.method === 'POST') {
+        if (!verifyAuthToken(req, url, cfg)) {
+          sendJsonRpcError(res, 401, -32001, 'Unauthorized');
+          return;
+        }
+        const sessionId = url.searchParams.get('sessionId');
+        if (!sessionId) {
+          sendJsonRpcError(res, 400, -32000, 'Missing sessionId query parameter.');
+          return;
+        }
+        const existing = sseSessions.get(sessionId);
+        if (!existing) {
+          sendJsonRpcError(res, 404, -32001, 'SSE session not found');
+          return;
+        }
+        const parsedBody = await readJsonBody(req);
+        await existing.transport.handlePostMessage(req, res, parsedBody);
+        return;
+      }
+
+      // Streamable HTTP MCP Endpoint
+      if (url.pathname !== cfg.http.path) {
+        sendJsonRpcError(res, 404, -32000, `Not Found: ${url.pathname}`);
+        return;
+      }
+
+      if (!verifyAuthToken(req, url, cfg)) {
+        res.writeHead(401, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'WWW-Authenticate': 'Bearer',
+        });
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            error: { code: -32001, message: 'Unauthorized' },
+            id: null,
+          }),
+        );
+        return;
+      }
+
+      if (cfg.http.stateless) {
+        if (req.method !== 'POST') {
+          sendJsonRpcError(res, 405, -32000, 'Method not allowed in stateless mode.');
+          return;
+        }
+        const body = await readJsonBody(req);
+        const { server } = createMcpServerBundle(configStore, audit);
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+        });
+        res.on('close', () => {
+          transport.close().catch(() => {});
+          server.close().catch(() => {});
+        });
+        await server.connect(transport);
+        await transport.handleRequest(req, res, body);
+        return;
+      }
+
+      const sessionIdHeader = req.headers['mcp-session-id'];
+      const sessionId = Array.isArray(sessionIdHeader) ? sessionIdHeader[0] : sessionIdHeader;
+
+      if (req.method === 'POST') {
+        const body = await readJsonBody(req);
+
+        if (sessionId) {
+          const existing = sessions.get(sessionId);
+          if (!existing) {
+            sendJsonRpcError(res, 404, -32001, 'Session not found');
+            return;
+          }
+          await existing.transport.handleRequest(req, res, body);
+          return;
+        }
+
+        if (!isInitializeRequest(body)) {
+          sendJsonRpcError(
+            res,
+            400,
+            -32000,
+            'Bad Request: Missing mcp-session-id header for non-initialize request.',
+          );
+          return;
+        }
+
+        const { server } = createMcpServerBundle(configStore, audit);
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: () => randomUUID(),
+          onsessioninitialized: (newSessionId) => {
+            sessions.set(newSessionId, {
+              transport,
+              closeServer: () => server.close(),
+            });
+          },
+        });
+
+        let transportClosed = false;
+        transport.onclose = () => {
+          if (transportClosed) return;
+          transportClosed = true;
+          const sid = transport.sessionId;
+          if (sid) {
+            sessions.delete(sid);
+          }
+          transport.onclose = undefined;
+          server.close().catch(() => {});
+        };
+
+        await server.connect(transport);
+        await transport.handleRequest(req, res, body);
+        return;
+      }
+
+      if (req.method === 'GET' || req.method === 'DELETE') {
+        if (!sessionId) {
+          sendJsonRpcError(res, 400, -32000, 'Bad Request: Missing mcp-session-id header.');
+          return;
+        }
+        const existing = sessions.get(sessionId);
+        if (!existing) {
+          sendJsonRpcError(res, 404, -32001, 'Session not found');
+          return;
+        }
+        await existing.transport.handleRequest(req, res);
+        return;
+      }
+
+      sendJsonRpcError(res, 405, -32000, `Method ${req.method} not allowed.`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      runtimeLogger.error('http', `HTTP 请求异常: ${message}`);
+      if (message === 'Invalid JSON body') {
+        sendJsonRpcError(res, 400, -32700, 'Parse error: Invalid JSON');
+      } else if (message === 'Request body too large') {
+        sendJsonRpcError(res, 413, -32000, 'Payload Too Large');
+      } else {
+        sendJsonRpcError(res, 500, -32603, 'Internal server error');
+      }
+    }
+  });
+
+  const initialHttpCfg = configStore.get();
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(initialHttpCfg.http.port, initialHttpCfg.http.host, () => {
+      httpServer.off('error', reject);
+      resolve();
+    });
+  });
+
+  const baseUrl = `http://${initialHttpCfg.http.host}:${initialHttpCfg.http.port}`;
+  runtimeLogger.info(
+    'http',
+    `Streamable HTTP listening on ${baseUrl}${initialHttpCfg.http.path} | SSE at ${baseUrl}/sse (accessMode=${initialHttpCfg.accessMode}, stateless=${initialHttpCfg.http.stateless})`,
+  );
+  if (initialHttpCfg.ui.enabled) {
+    runtimeLogger.info('ui', `Web Console available at ${baseUrl}/`);
+  }
+
+  if (
+    initialHttpCfg.tunnel.autoStartQuickTunnel &&
+    initialHttpCfg.tunnel.provider === 'cloudflared'
+  ) {
+    const mode = initialHttpCfg.tunnel.cloudflareToken ? 'token' : 'quick';
+    tunnelManager
+      .startCloudflared({
+        localPort: initialHttpCfg.http.port,
+        localHost: initialHttpCfg.http.host,
+        mode,
+        token: initialHttpCfg.tunnel.cloudflareToken,
+      })
+      .then((t) => {
+        if (t.publicUrl) {
+          runtimeLogger.info(
+            'tunnel',
+            `公网 HTTPS 隧道就绪: ${t.publicUrl}${initialHttpCfg.http.path}`,
+          );
+        }
+      })
+      .catch((err) => {
+        runtimeLogger.warn(
+          'tunnel',
+          `自动启动隧道失败: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+  }
+
+  const shutdown = async () => {
+    runtimeLogger.info('system', '收到退出信号，正在清理并关闭服务...');
+    configStore.stopWatching();
+    for (const [runId, handle] of activeTerminalRuns.entries()) {
+      handle.cancel('shutdown');
+      activeTerminalRuns.delete(runId);
+    }
+    await tunnelManager.stop().catch(() => {});
+    for (const [sid, session] of sessions.entries()) {
+      await session.transport.close().catch(() => {});
+      await session.closeServer().catch(() => {});
+      sessions.delete(sid);
+    }
+    for (const [sid, session] of sseSessions.entries()) {
+      await session.transport.close().catch(() => {});
+      await session.closeServer().catch(() => {});
+      sseSessions.delete(sid);
+    }
+    await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    process.exit(0);
+  };
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  if (await handleDaemonCli(argv)) {
+    return;
+  }
+
+  const initialConfig = loadConfig(argv);
+  const configStore = new ConfigStore(initialConfig);
+  configStore.startWatching((cfg) => {
+    runtimeLogger.info(
+      'config',
+      `Config reloaded from ${cfg.configFilePath} (accessMode=${cfg.accessMode})`,
+    );
+  });
+  const audit = new AuditLogger(configStore);
+
+  if (initialConfig.transport === 'http') {
+    await startHttpServer(configStore, audit);
+  } else {
+    await startStdioServer(configStore, audit);
+  }
+}
+
+main().catch((error) => {
+  runtimeLogger.error(
+    'system',
+    `启动失败: ${error instanceof Error ? error.stack || error.message : String(error)}`,
+  );
+  process.exit(1);
+});

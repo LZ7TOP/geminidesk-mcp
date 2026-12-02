@@ -1,0 +1,105 @@
+@import 'tailwindcss';
+@import '@xterm/xterm/css/xterm.css';
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, :root:not([data-theme="light"]) @media (prefers-color-scheme: dark)));
+
+:root {
+  color-scheme: light dark;
+  --surface-bg: light-dark(#f4f6fb, #090d16);
+  --surface-card: light-dark(#ffffff, #111827);
+  --surface-subtle: light-dark(#f8fafc, #0f1624);
+  --border-subtle: light-dark(#e2e8f0, #1f2937);
+  --text-main: light-dark(#0f172a, #f1f5f9);
+  --text-muted: light-dark(#64748b, #94a3b8);
+}
+
+html[data-theme='light'] {
+  color-scheme: light;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) {
+    color-scheme: dark;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--surface-bg);
+  color: var(--text-main);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Inter', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Native dialog containment per Modern Web Guidance */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--surface-card);
+  color: var(--text-main);
+  padding: 0;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.35);
+  max-block-size: min(90dvb, 860px);
+  max-inline-size: min(94dvi, 880px);
+}
+
+dialog::backdrop {
+  background: rgb(2 6 23 / 0.58);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Responsive container query table */
+.table-scroll {
+  overflow: auto;
+  max-inline-size: 100%;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+}
+
+.sticky-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 10;
+}
+
+/* Toast Top Layer popover container */
+.toast-region[popover] {
+  position: fixed;
+  inset: auto 16px 16px auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+
+@supports not selector(:popover-open) {
+  .toast-region[popover]:not(.\:popover-open) {
+    display: flex;
+  }
+}
+
+/* xterm wrapper refinement */
+.xterm-container .xterm {
+  padding: 10px 12px;
+}
+
+.xterm-container .xterm-viewport {
+  scrollbar-width: thin;
+}

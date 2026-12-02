@@ -1,0 +1,84 @@
+{
+  "name": "local-system-mcp",
+  "version": "1.2.0",
+  "description": "Local filesystem, AI code navigation, terminal, system services, and log management MCP server with built-in Web Console",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "filesystem",
+    "terminal",
+    "system-services",
+    "web-console",
+    "ai-tools"
+  ],
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "local-system-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "mcp-config.example.json"
+  ],
+  "scripts": {
+    "build": "tsc && npx vite build",
+    "build:backend": "tsc",
+    "build:web": "npx vite build",
+    "dev:web": "npx vite",
+    "prepublishOnly": "npm run build",
+    "dev:stdio": "tsx src/index.ts --transport stdio",
+    "dev:http": "tsx src/index.ts --transport http",
+    "dev:ui": "tsx src/index.ts --transport http --mode full",
+    "dev:watch": "tsx watch src/index.ts --transport http",
+    "dev:ui:watch": "tsx watch src/index.ts --transport http --mode full",
+    "start:stdio": "node dist/index.js --transport stdio",
+    "start:http": "node dist/index.js --transport http",
+    "start:ui": "node dist/index.js --transport http --mode full",
+    "daemon:install": "node dist/index.js daemon install",
+    "daemon:uninstall": "node dist/index.js daemon uninstall",
+    "daemon:status": "node dist/index.js daemon status",
+    "daemon:restart": "node dist/index.js daemon restart",
+    "daemon:rebuild": "npm run build && node dist/index.js daemon restart",
+    "daemon:logs": "node dist/index.js daemon logs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx,mjs,cjs,json,css,md,html}": [
+      "prettier --write"
+    ]
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
+    "lucide-react": "^1.85.0",
+    "prettier": "^3.10.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

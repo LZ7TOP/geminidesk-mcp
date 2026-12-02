@@ -1,0 +1,36 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ConfigStore } from './config.js';
+import { registerAppTools } from './tools/apps.js';
+import { registerFilesystemTools } from './tools/filesystem.js';
+import { registerGitTools } from './tools/git.js';
+import { registerLogTools } from './tools/logs.js';
+import { registerMysqlTools } from './tools/mysql.js';
+import { registerServiceTools } from './tools/services.js';
+import { registerSystemTools } from './tools/system.js';
+import { registerTerminalTools } from './tools/terminal.js';
+import type { AuditLogger } from './utils/audit.js';
+import { ToolRegistry } from './utils/toolRegistry.js';
+
+export interface ServerBundle {
+  server: McpServer;
+  registry: ToolRegistry;
+}
+
+export function createMcpServerBundle(configStore: ConfigStore, audit: AuditLogger): ServerBundle {
+  const server = new McpServer({
+    name: 'local-system-mcp',
+    version: '1.2.0',
+  });
+  const registry = new ToolRegistry(audit);
+
+  registerSystemTools(server, registry, configStore, audit);
+  registerLogTools(server, registry, configStore);
+  registerFilesystemTools(server, registry, configStore);
+  registerTerminalTools(server, registry, configStore);
+  registerServiceTools(server, registry, configStore);
+  registerGitTools(server, registry, configStore);
+  registerMysqlTools(server, registry, configStore);
+  registerAppTools(server, registry, configStore);
+
+  return { server, registry };
+}

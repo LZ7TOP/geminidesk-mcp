@@ -1,0 +1,19 @@
+# <type>(<scope>): <subject>
+#
+# 示例:
+#   feat(web): 新增自定义下拉选择与操作审计详情弹窗组件
+#   fix(tunnel): 修复快速隧道重连状态同步问题
+#   chore(git): 配置 husky、lint-staged 与 commitlint
+#
+# 允许的 type:
+#   feat     新功能
+#   fix      Bug 修复
+#   docs     文档变更
+#   style    代码格式调整（不影响逻辑）
+#   refactor 重构
+#   perf     性能优化
+#   test     测试相关
+#   build    构建系统或依赖变更
+#   ci       CI/CD 配置变更
+#   chore    日常杂项（工具链、脚本等）
+#   revert   回滚提交
