@@ -27,6 +27,20 @@ export function createMcpServerBundle(configStore: ConfigStore, audit: AuditLogg
     version: '1.4.0',
   });
   const registry = new ToolRegistry(audit);
+  registry.setExecutionGuard((source, toolName, auditCategory) => {
+    if (source !== 'mcp') return null;
+    const cfg = configStore.get();
+    if (toolName === 'system_update_policy' && !cfg.security.allowMcpPolicyUpdate) {
+      return 'Remote MCP clients are not allowed to modify security policy (security.allowMcpPolicyUpdate=false). Modify policy from the local Web Console instead.';
+    }
+    if (toolName === 'system_cleanup_audit_logs' && !cfg.security.allowMcpAuditCleanup) {
+      return 'Remote MCP clients are not allowed to delete audit logs (security.allowMcpAuditCleanup=false).';
+    }
+    if (cfg.security.readOnlyRemote && auditCategory !== 'read') {
+      return `Server is in remote read-only mode (security.readOnlyRemote=true); tool "${toolName}" (${auditCategory}) is blocked.`;
+    }
+    return null;
+  });
 
   registerSystemTools(server, registry, configStore, audit);
   registerLogTools(server, registry, configStore);

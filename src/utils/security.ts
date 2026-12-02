@@ -12,8 +12,62 @@ export function expandUserPath(inputPath: string): string {
 }
 
 function isWithinRoot(targetPath: string, rootPath: string): boolean {
-  const relative = path.relative(rootPath, targetPath);
+  const a = process.platform === 'win32' ? rootPath.toLowerCase() : rootPath;
+  const b = process.platform === 'win32' ? targetPath.toLowerCase() : targetPath;
+  const relative = path.relative(a, b);
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+export function getBuiltInProtectedPaths(config: McpConfig): string[] {
+  const home = os.homedir();
+  const list: string[] = [
+    config.configFilePath,
+    path.join(home, '.ssh'),
+    path.join(home, '.aws'),
+    path.join(home, '.gnupg'),
+    path.join(home, '.kube'),
+    path.join(home, '.docker', 'config.json'),
+    path.join(home, '.npmrc'),
+    path.join(home, '.netrc'),
+    path.join(home, '.git-credentials'),
+  ];
+
+  if (process.platform === 'win32') {
+    const localApp = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+    for (const browserUserData of [
+      path.join(localApp, 'Google', 'Chrome', 'User Data'),
+      path.join(localApp, 'Microsoft', 'Edge', 'User Data'),
+    ]) {
+      list.push(
+        path.join(browserUserData, 'Local State'),
+        path.join(browserUserData, 'Default', 'Login Data'),
+        path.join(browserUserData, 'Default', 'Cookies'),
+        path.join(browserUserData, 'Default', 'Network', 'Cookies'),
+        path.join(browserUserData, 'Default', 'Web Data'),
+      );
+    }
+    const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+    list.push(path.join(sysRoot, 'System32', 'config'));
+  } else {
+    list.push('/etc/shadow', '/etc/gshadow', '/etc/sudoers');
+    if (process.platform === 'darwin') {
+      list.push(
+        path.join(home, 'Library', 'Keychains'),
+        path.join(
+          home,
+          'Library',
+          'Application Support',
+          'Google',
+          'Chrome',
+          'Default',
+          'Login Data',
+        ),
+        path.join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'Default', 'Cookies'),
+      );
+    }
+  }
+
+  return list.map((p) => path.resolve(p));
 }
 
 async function resolveRealWithAncestors(candidate: string): Promise<string> {
@@ -60,6 +114,20 @@ export async function resolveAuthorizedPath(rawPath: string, config: McpConfig):
     if (hitBlocked) {
       throw new Error(
         `Access denied for path "${finalPath}". It falls within blocked path "${hitBlocked}".`,
+      );
+    }
+  }
+
+  // Built-in sensitive file shield (protects config tokens, SSH/AWS/GPG keys, browser credentials)
+  if (config.security?.protectSensitiveFiles !== false) {
+    const protectedPaths = getBuiltInProtectedPaths(config);
+    const resolvedProtected = await Promise.all(
+      protectedPaths.map((p) => resolveRealWithAncestors(p)),
+    );
+    const hitProtected = resolvedProtected.find((p) => isWithinRoot(finalPath, p));
+    if (hitProtected) {
+      throw new Error(
+        `Access denied for "${finalPath}". Protected by security.protectSensitiveFiles ("${hitProtected}").`,
       );
     }
   }

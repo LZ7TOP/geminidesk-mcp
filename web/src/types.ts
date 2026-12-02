@@ -101,6 +101,13 @@ export interface SanitizedConfig {
     enabled: boolean;
     title: string;
     requireConfirm: boolean;
+    localOnly?: boolean;
+  };
+  security?: {
+    protectSensitiveFiles: boolean;
+    allowMcpPolicyUpdate: boolean;
+    allowMcpAuditCleanup: boolean;
+    readOnlyRemote: boolean;
   };
   tunnel: {
     provider: 'cloudflared' | 'ngrok' | 'tailscale' | 'custom';
@@ -122,6 +129,7 @@ export interface SanitizedConfig {
     allowQueryToken: boolean;
     stateless: boolean;
     corsOrigins: string[];
+    allowedIps?: string[];
   };
 }
 

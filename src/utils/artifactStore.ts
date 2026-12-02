@@ -11,6 +11,8 @@ export interface ArtifactEntry {
   mimeType: string;
   bytes: number;
   disposition: 'inline' | 'attachment';
+  downloads: number;
+  maxDownloads: number;
   createdAt: string;
   expiresAtMs: number;
 }
@@ -59,7 +61,8 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 const MAX_ENTRIES = 200;
-const DEFAULT_TTL_MINUTES = 30;
+const DEFAULT_TTL_MINUTES = 10;
+const DEFAULT_MAX_DOWNLOADS = 10;
 
 export function getMimeTypeForFile(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -111,6 +114,7 @@ class ArtifactStore {
       mimeType?: string;
       disposition?: 'inline' | 'attachment';
       ttlMinutes?: number;
+      maxDownloads?: number;
     },
   ): Promise<RegisteredArtifactInfo> {
     this.prune();
@@ -124,7 +128,8 @@ class ArtifactStore {
     const fileName = opts?.fileName?.trim() || path.basename(resolvedPath);
     const mimeType = opts?.mimeType?.trim() || getMimeTypeForFile(resolvedPath);
     const disposition = opts?.disposition ?? (isImageMimeType(mimeType) ? 'inline' : 'attachment');
-    const ttlMinutes = Math.max(1, Math.min(240, opts?.ttlMinutes ?? DEFAULT_TTL_MINUTES));
+    const ttlMinutes = Math.max(1, Math.min(60, opts?.ttlMinutes ?? DEFAULT_TTL_MINUTES));
+    const maxDownloads = Math.max(1, Math.min(100, opts?.maxDownloads ?? DEFAULT_MAX_DOWNLOADS));
     const token = randomBytes(24).toString('hex');
     const expiresAtMs = Date.now() + ttlMinutes * 60_000;
 
@@ -135,6 +140,8 @@ class ArtifactStore {
       mimeType,
       bytes: stat.size,
       disposition,
+      downloads: 0,
+      maxDownloads,
       createdAt: new Date().toISOString(),
       expiresAtMs,
     };
@@ -170,11 +177,27 @@ class ArtifactStore {
   resolve(token: string): ArtifactEntry | null {
     const entry = this.entries.get(token);
     if (!entry) return null;
-    if (entry.expiresAtMs <= Date.now()) {
+    if (entry.expiresAtMs <= Date.now() || entry.downloads >= entry.maxDownloads) {
       this.entries.delete(token);
       return null;
     }
     return entry;
+  }
+
+  consume(token: string): ArtifactEntry | null {
+    const entry = this.resolve(token);
+    if (!entry) return null;
+    entry.downloads += 1;
+    if (entry.downloads >= entry.maxDownloads) {
+      this.entries.delete(token);
+    }
+    return entry;
+  }
+
+  revokeAll(): number {
+    const count = this.entries.size;
+    this.entries.clear();
+    return count;
   }
 
   listActive(): Array<Omit<ArtifactEntry, 'expiresAtMs'> & { expiresAt: string }> {

@@ -28,6 +28,7 @@ import {
   setArtifactLocalBaseResolver,
   setArtifactPublicBaseResolver,
 } from './utils/artifactStore.js';
+import { authRateLimiter, getClientIp, isIpAllowed } from './utils/authGuard.js';
 import {
   getDaemonStatus,
   installDaemon,
@@ -249,6 +250,118 @@ function isDirectLocalLoopback(req: IncomingMessage): boolean {
   return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
 }
 
+function applySecurityHeaders(res: ServerResponse): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+}
+
+function verifyAuthOrReject(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  cfg: McpConfig,
+  isJsonRpc = false,
+): boolean {
+  const clientIp = getClientIp(req);
+  const lockState = authRateLimiter.checkLocked(clientIp);
+  if (lockState.locked) {
+    res.writeHead(429, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Retry-After': String(lockState.retryAfterSec),
+    });
+    res.end(
+      JSON.stringify(
+        isJsonRpc
+          ? {
+              jsonrpc: '2.0',
+              error: {
+                code: -32001,
+                message: `Too many failed auth attempts. Retry after ${lockState.retryAfterSec}s.`,
+              },
+              id: null,
+            }
+          : {
+              ok: false,
+              error: `认证失败次数过多，请 ${lockState.retryAfterSec} 秒后再试`,
+            },
+      ),
+    );
+    return false;
+  }
+
+  const loopback = isDirectLocalLoopback(req);
+  if (!cfg.http.authToken) {
+    if (loopback) return true;
+    res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(
+      JSON.stringify(
+        isJsonRpc
+          ? {
+              jsonrpc: '2.0',
+              error: {
+                code: -32001,
+                message: 'Remote access blocked: Bearer authToken is not configured.',
+              },
+              id: null,
+            }
+          : {
+              ok: false,
+              error:
+                'Remote access blocked: Bearer authToken must be configured on localhost first.',
+            },
+      ),
+    );
+    return false;
+  }
+
+  if (verifyAuthToken(req, url, cfg)) {
+    authRateLimiter.recordSuccess(clientIp);
+    return true;
+  }
+
+  const fail = authRateLimiter.recordFailure(clientIp);
+  runtimeLogger.warn(
+    'auth',
+    `拒绝未授权访问 ${req.method} ${url.pathname} (IP=${clientIp}, 剩余尝试=${fail.remainingAttempts})`,
+  );
+  if (fail.locked) {
+    res.writeHead(429, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Retry-After': String(fail.retryAfterSec),
+    });
+    res.end(
+      JSON.stringify(
+        isJsonRpc
+          ? {
+              jsonrpc: '2.0',
+              error: {
+                code: -32001,
+                message: `Too many failed auth attempts. Locked for ${fail.retryAfterSec}s.`,
+              },
+              id: null,
+            }
+          : { ok: false, error: `连续认证失败，IP 已临时锁定 ${fail.retryAfterSec} 秒` },
+      ),
+    );
+    return false;
+  }
+
+  res.writeHead(401, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'WWW-Authenticate': 'Bearer',
+  });
+  res.end(
+    JSON.stringify(
+      isJsonRpc
+        ? { jsonrpc: '2.0', error: { code: -32001, message: 'Unauthorized' }, id: null }
+        : { ok: false, error: 'Unauthorized: Bearer token required' },
+    ),
+  );
+  return false;
+}
+
 function applyCorsHeaders(
   req: IncomingMessage,
   res: ServerResponse,
@@ -391,9 +504,27 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
     }
   >();
 
+  const closeAllMcpSessions = async (): Promise<number> => {
+    let closed = 0;
+    for (const [sid, s] of sessions.entries()) {
+      sessions.delete(sid);
+      closed += 1;
+      await s.transport.close().catch(() => {});
+      await s.closeServer().catch(() => {});
+    }
+    for (const [sid, s] of sseSessions.entries()) {
+      sseSessions.delete(sid);
+      closed += 1;
+      await s.transport.close().catch(() => {});
+      await s.closeServer().catch(() => {});
+    }
+    return closed;
+  };
+
   const httpServer = http.createServer(async (req, res) => {
     const cfg = configStore.get();
     try {
+      applySecurityHeaders(res);
       applyCorsHeaders(req, res, cfg.http.corsOrigins);
       if (req.method === 'OPTIONS') {
         res.writeHead(204);
@@ -402,9 +533,27 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
       }
 
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+      const isLoopback = isDirectLocalLoopback(req);
+      const clientIp = getClientIp(req);
 
-      // Public health check
+      if (!isIpAllowed(clientIp, cfg.http.allowedIps, isLoopback)) {
+        runtimeLogger.warn(
+          'auth',
+          `IP ${clientIp} 不在 allowedIps 白名单内，已拦截 ${url.pathname}`,
+        );
+        sendJson(res, 403, {
+          ok: false,
+          error: `Forbidden: client IP "${clientIp}" is not allowlisted.`,
+        });
+        return;
+      }
+
+      // Public health check (minimal on unauthenticated remote requests to avoid metadata leak)
       if (req.method === 'GET' && url.pathname === '/health') {
+        if (!isLoopback && (!cfg.http.authToken || !verifyAuthToken(req, url, cfg))) {
+          sendJson(res, 200, { status: 'ok' });
+          return;
+        }
         const tunnelStatus = tunnelManager.getStatus();
         sendJson(res, 200, {
           status: 'ok',
@@ -416,6 +565,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             messages: '/messages',
           },
           uiEnabled: cfg.ui.enabled,
+          uiLocalOnly: cfg.ui.localOnly,
           stateless: cfg.http.stateless,
           accessMode: cfg.accessMode,
           activeSessions: sessions.size + sseSessions.size,
@@ -435,13 +585,16 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         return;
       }
 
-      // Capability-token signed temporary artifact delivery (screenshots / shared local files)
+      // Capability-token signed temporary artifact delivery (limited downloads & TTL)
       if (req.method === 'GET' && url.pathname.startsWith('/artifacts/')) {
         const parts = url.pathname.slice('/artifacts/'.length).split('/').filter(Boolean);
         const token = parts[0] ? decodeURIComponent(parts[0]) : '';
-        const entry = token ? artifactStore.resolve(token) : null;
+        const entry = token ? artifactStore.consume(token) : null;
         if (!entry) {
-          sendJson(res, 404, { ok: false, error: 'Artifact not found or expired.' });
+          sendJson(res, 404, {
+            ok: false,
+            error: 'Artifact not found, expired, or download limit reached.',
+          });
           return;
         }
         try {
@@ -454,7 +607,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             'Content-Type': entry.mimeType,
             'Content-Length': String(buf.length),
             'Content-Disposition': `${dispositionType}; filename*=UTF-8''${encodedName}`,
-            'Cache-Control': 'private, max-age=300',
+            'Cache-Control': 'private, no-store',
           });
           res.end(buf);
         } catch (err) {
@@ -469,6 +622,14 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
       // Built-in Web Console static assets
       if (cfg.ui.enabled && req.method === 'GET') {
         if (url.pathname === '/' || url.pathname === '/ui' || url.pathname === '/ui/') {
+          if (cfg.ui.localOnly && !isLoopback) {
+            sendJson(res, 403, {
+              ok: false,
+              error:
+                'Web Console is restricted to localhost (ui.localOnly=true). Open http://127.0.0.1:3000 directly on the host machine.',
+            });
+            return;
+          }
           const served = await serveStaticFile(res, 'index.html', 'text/html; charset=utf-8');
           if (!served) {
             sendJson(res, 500, {
@@ -481,6 +642,10 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           url.pathname.startsWith('/assets/') ||
           /\.(?:svg|png|ico|webp|jpg|jpeg|woff2?)$/i.test(url.pathname)
         ) {
+          if (cfg.ui.localOnly && !isLoopback) {
+            sendJson(res, 403, { ok: false, error: 'Web Console assets restricted to localhost.' });
+            return;
+          }
           const rel = url.pathname.slice(1);
           const ext = path.extname(rel).toLowerCase();
           const mime = STATIC_MIME_TYPES[ext] ?? 'application/octet-stream';
@@ -496,24 +661,24 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           sendJson(res, 404, { ok: false, error: 'Web UI API is disabled.' });
           return;
         }
+        if (cfg.ui.localOnly && !isLoopback) {
+          sendJson(res, 403, {
+            ok: false,
+            error: 'Admin API is restricted to localhost (ui.localOnly=true).',
+          });
+          return;
+        }
         if (req.method === 'GET' && url.pathname === '/api/auth/status') {
           sendJson(res, 200, {
             ok: true,
             hasAuthToken: Boolean(cfg.http.authToken),
-            canGenerateLocally: isDirectLocalLoopback(req),
+            canGenerateLocally: isLoopback,
           });
           return;
         }
         const canGenerateTokenLocally =
-          req.method === 'POST' &&
-          url.pathname === '/api/auth/generate-token' &&
-          isDirectLocalLoopback(req);
-        if (!canGenerateTokenLocally && !verifyAuthToken(req, url, cfg)) {
-          res.writeHead(401, {
-            'Content-Type': 'application/json; charset=utf-8',
-            'WWW-Authenticate': 'Bearer',
-          });
-          res.end(JSON.stringify({ ok: false, error: 'Unauthorized: Bearer token required' }));
+          req.method === 'POST' && url.pathname === '/api/auth/generate-token' && isLoopback;
+        if (!canGenerateTokenLocally && !verifyAuthOrReject(req, res, url, cfg, false)) {
           return;
         }
 
@@ -983,7 +1148,72 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           return;
         }
 
-        // Generate Auth Token & Self-Test MCP Protocols
+        // Generate Auth Token, Security Status, Emergency Revoke & Self-Test MCP Protocols
+        if (req.method === 'GET' && url.pathname === '/api/security/status') {
+          const rate = authRateLimiter.getStatus();
+          sendJson(res, 200, {
+            ok: true,
+            activeMcpSessions: sessions.size,
+            activeSseSessions: sseSessions.size,
+            activeArtifacts: artifactStore.listActive().length,
+            lockedIps: rate.lockedIps,
+            localOnly: cfg.ui.localOnly,
+            hasAuthToken: Boolean(cfg.http.authToken),
+            allowQueryToken: cfg.http.allowQueryToken,
+            accessMode: cfg.accessMode,
+            security: cfg.security,
+            allowedIps: cfg.http.allowedIps,
+          });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/auth/emergency-revoke') {
+          const body = ((await readJsonBody(req)) ?? {}) as {
+            rotateToken?: boolean;
+            stopTunnel?: boolean;
+          };
+          const closedSessions = await closeAllMcpSessions();
+          const revokedArtifacts = artifactStore.revokeAll();
+          authRateLimiter.clearAll();
+          let newToken: string | null = null;
+          if (body.rotateToken !== false) {
+            newToken = `mcp_${randomBytes(20).toString('hex')}`;
+            configStore.update({ http: { authToken: newToken } });
+            configStore.saveToFile();
+          }
+          let tunnelStopped = false;
+          if (body.stopTunnel) {
+            await tunnelManager.stop().catch(() => {});
+            tunnelStopped = true;
+          }
+          audit.record({
+            source: 'ui',
+            category: 'control',
+            action: 'security.emergency_revoke',
+            args: {
+              closedSessions,
+              revokedArtifacts,
+              rotatedToken: Boolean(newToken),
+              tunnelStopped,
+            },
+            success: true,
+            durationMs: 1,
+          });
+          runtimeLogger.warn(
+            'auth',
+            `执行紧急安全熔断：断开 ${closedSessions} 个远程会话，作废 ${revokedArtifacts} 个临时外链${newToken ? '，已轮换密钥' : ''}${tunnelStopped ? '，已停止隧道' : ''}`,
+          );
+          sendJson(res, 200, {
+            ok: true,
+            closedSessions,
+            revokedArtifacts,
+            newToken,
+            tunnelStopped,
+            config: configStore.getSanitized(),
+          });
+          return;
+        }
+
         if (req.method === 'POST' && url.pathname === '/api/auth/generate-token') {
           const body = ((await readJsonBody(req)) ?? {}) as { save?: boolean };
           const token = `mcp_${randomBytes(20).toString('hex')}`;
@@ -991,6 +1221,9 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           if (body.save) {
             configStore.saveToFile();
           }
+          await closeAllMcpSessions();
+          artifactStore.revokeAll();
+          authRateLimiter.clearAll();
           sendJson(res, 200, { ok: true, token, config: configStore.getSanitized() });
           return;
         }
@@ -1864,12 +2097,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
 
       // Legacy SSE MCP Endpoints (/sse + /messages)
       if (url.pathname === '/sse' && req.method === 'GET') {
-        if (!verifyAuthToken(req, url, cfg)) {
-          res.writeHead(401, {
-            'Content-Type': 'application/json; charset=utf-8',
-            'WWW-Authenticate': 'Bearer',
-          });
-          res.end(JSON.stringify({ error: 'Unauthorized' }));
+        if (!verifyAuthOrReject(req, res, url, cfg, false)) {
           return;
         }
         const tokenParam = cfg.http.allowQueryToken ? url.searchParams.get('token') : null;
@@ -1900,8 +2128,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
       }
 
       if (url.pathname === '/messages' && req.method === 'POST') {
-        if (!verifyAuthToken(req, url, cfg)) {
-          sendJsonRpcError(res, 401, -32001, 'Unauthorized');
+        if (!verifyAuthOrReject(req, res, url, cfg, true)) {
           return;
         }
         const sessionId = url.searchParams.get('sessionId');
@@ -1925,18 +2152,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         return;
       }
 
-      if (!verifyAuthToken(req, url, cfg)) {
-        res.writeHead(401, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'WWW-Authenticate': 'Bearer',
-        });
-        res.end(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            error: { code: -32001, message: 'Unauthorized' },
-            id: null,
-          }),
-        );
+      if (!verifyAuthOrReject(req, res, url, cfg, true)) {
         return;
       }
 

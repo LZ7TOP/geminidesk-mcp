@@ -1,6 +1,6 @@
 {
   "transport": "http",
-  "accessMode": "full",
+  "accessMode": "restricted",
   "allowedRoots": ["~"],
   "blockedPaths": [],
   "allowRuntimeConfigUpdate": true,
@@ -79,7 +79,14 @@
   "ui": {
     "enabled": true,
     "title": "GeminiDesk MCP",
-    "requireConfirm": false
+    "requireConfirm": false,
+    "localOnly": true
+  },
+  "security": {
+    "protectSensitiveFiles": true,
+    "allowMcpPolicyUpdate": false,
+    "allowMcpAuditCleanup": false,
+    "readOnlyRemote": false
   },
   "tunnel": {
     "provider": "cloudflared",
@@ -95,8 +102,9 @@
     "port": 3000,
     "path": "/mcp",
     "authToken": "",
-    "allowQueryToken": true,
+    "allowQueryToken": false,
     "stateless": false,
-    "corsOrigins": ["*"]
+    "corsOrigins": ["*"],
+    "allowedIps": []
   }
 }

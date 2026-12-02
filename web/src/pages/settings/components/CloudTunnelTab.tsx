@@ -184,6 +184,11 @@ export function CloudTunnelTab({
             <Badge tone={tunnel?.running && tunnel.publicUrl ? 'ok' : 'neutral'}>
               {tunnel?.running ? (tunnel.publicUrl ? '公网在线' : '连接中...') : '未启动'}
             </Badge>
+            <Badge tone={config?.ui?.localOnly !== false ? 'ok' : 'err'}>
+              {config?.ui?.localOnly !== false
+                ? '控制台仅本机 (localOnly)'
+                : '控制台允许公网 (高风险)'}
+            </Badge>
             <Badge
               tone={
                 daemon?.running
@@ -289,7 +294,10 @@ export function CloudTunnelTab({
               checked={allowQueryToken}
               onChange={(e) => setAllowQueryToken(e.target.checked)}
             />
-            <span>允许通过 URL `?token=...` 鉴权（适配无 Header 文本框的网页端表单）</span>
+            <span>
+              允许通过 URL `?token=...` 鉴权（仅建议无 Header
+              表单时开启，链接易留存在浏览器历史/日志中）
+            </span>
           </label>
 
           <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs">

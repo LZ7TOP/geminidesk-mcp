@@ -506,39 +506,40 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 
 | 分类         | 环境变量                                                                                                                                                                                                                                                                                                                     |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 基础与安全   | `MCP_TRANSPORT`、`MCP_ACCESS_MODE`、`MCP_CONFIG_PATH`、`MCP_ALLOWED_ROOTS`、`MCP_BLOCKED_PATHS`、`MCP_ALLOW_CONFIG_UPDATE`                                                                                                                                                                                                   |
-| HTTP 与鉴权  | `MCP_HTTP_HOST`、`MCP_HTTP_PORT`、`MCP_HTTP_PATH`、`MCP_HTTP_AUTH_TOKEN`、`MCP_HTTP_ALLOW_QUERY_TOKEN`、`MCP_HTTP_STATELESS`                                                                                                                                                                                                 |
-| 隧道与控制台 | `MCP_UI_ENABLED`、`MCP_UI_TITLE`、`MCP_UI_REQUIRE_CONFIRM`、`MCP_PUBLIC_URL`、`MCP_CLOUDFLARE_TOKEN`、`MCP_AUTO_TUNNEL`                                                                                                                                                                                                      |
+| 基础与安全   | `MCP_TRANSPORT`、`MCP_ACCESS_MODE`、`MCP_CONFIG_PATH`、`MCP_ALLOWED_ROOTS`、`MCP_BLOCKED_PATHS`、`MCP_ALLOW_CONFIG_UPDATE`、`MCP_PROTECT_SENSITIVE_FILES`、`MCP_ALLOW_MCP_POLICY_UPDATE`、`MCP_ALLOW_MCP_AUDIT_CLEANUP`、`MCP_READ_ONLY_REMOTE`                                                                              |
+| HTTP 与鉴权  | `MCP_HTTP_HOST`、`MCP_HTTP_PORT`、`MCP_HTTP_PATH`、`MCP_HTTP_AUTH_TOKEN`、`MCP_HTTP_ALLOW_QUERY_TOKEN`、`MCP_HTTP_STATELESS`、`MCP_HTTP_ALLOWED_IPS`                                                                                                                                                                         |
+| 隧道与控制台 | `MCP_UI_ENABLED`、`MCP_UI_LOCAL_ONLY`、`MCP_UI_TITLE`、`MCP_UI_REQUIRE_CONFIRM`、`MCP_PUBLIC_URL`、`MCP_CLOUDFLARE_TOKEN`、`MCP_AUTO_TUNNEL`                                                                                                                                                                                 |
 | 模块开关     | `MCP_FS_READ/WRITE/DELETE/CHMOD/CHOWN/MAX_READ_BYTES/MAX_WRITE_BYTES`、`MCP_TERMINAL_ENABLED/TIMEOUT_MS/MAX_OUTPUT_BYTES`、`MCP_SERVICES_ENABLED/MANAGE`、`MCP_GIT_ENABLED`、`MCP_MYSQL_ENABLED`、`MCP_APPS_ENABLED`、`MCP_NETWORK_ENABLED`、`MCP_CLIPBOARD_ENABLED`、`MCP_BROWSER_ENABLED/EXECUTABLE_PATH/HEADLESS/CDP_URL` |
 | MySQL 与审计 | `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_DATABASE`、`MCP_AUDIT_ENABLED`、`MCP_AUDIT_RECORD_READS`、`MCP_AUDIT_MAX_ENTRIES`、`MCP_AUDIT_PERSIST`、`MCP_AUDIT_LOG_FILE`、`MCP_AUDIT_RETENTION_DAYS`                                                                                                  |
 
 ---
 
-## 安全模型
+## 安全模型（7 层纵深防御）
 
-| 层级         | 机制                                           | 说明                                                                                                                                                                       |
-| ------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **传输鉴权** | Bearer / X-API-Key / Query Token               | 设置 `MCP_HTTP_AUTH_TOKEN` 后，`/mcp`、`/sse` 与全部 `/api/*` 均需鉴权；比较使用 `timingSafeEqual` 防时序攻击；可通过 `MCP_HTTP_ALLOW_QUERY_TOKEN=false` 关闭 URL 参数鉴权 |
-| **权限模式** | `full` / `restricted`                          | `--mode restricted` 仅允许访问 `--allow-root` / `allowedRoots` 白名单目录，并自动启用危险命令拦截；`blockedPaths` 黑名单优先级最高                                         |
-| **路径校验** | `~` 展开 + `realpath` 解析                     | 拒绝符号链接逃逸与根目录删除（`assertSafeDeleteTarget`），所有文件工具调用前统一经 `resolveAuthorizedPath`                                                                 |
-| **命令拦截** | `terminal.blockedPatterns` / `allowedCommands` | 默认拦截 `rm -rf /`、`mkfs`、`dd of=/dev/*`、fork 炸弹、`shutdown / reboot`、Windows `Remove-Item -Recurse -Force C:\` 等；可自定义正则黑名单或仅放行白名单命令            |
-| **模块开关** | 细粒度功能开关                                 | 文件系统 read / write / delete / chmod / chown 独立控制；终端、服务、Git、MySQL、软件预设可整体关闭；`services.manage` 单独控制启停类操作                                  |
-| **审计日志** | 分类 + 来源 + 耗时                             | 每次工具调用按 read / write / delete / exec / control 分类记录来源（mcp / ui）、参数摘要、耗时与错误；内存保留 N 条 + JSONL 持久化 + 按天清理                              |
-| **公网暴露** | Cloudflare Tunnel 一键开关                     | Quick Tunnel 随机域名或 Zero Trust 固定隧道；「一键关闭」立即停止隧道、中止活跃终端并断开外部会话                                                                          |
-| **隐私保护** | 零硬编码                                       | 仓库不含个人路径 / 密码 / 密钥；`mcp-config.json` 与审计日志已 `.gitignore`；README 截图脚本自动脱敏并注入演示数据                                                         |
+| 层级             | 机制                                            | 说明                                                                                                                                                                               |
+| ---------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **本机管理隔离** | `ui.localOnly`（默认 `true`）                   | 即使开启了 Cloudflare 公网隧道，Web 控制台（`/`）与所有管理接口（`/api/*`）默认仅允许本机 `127.0.0.1` 访问，公网来源直接返回 `403`；未鉴权远端 `/health` 仅返回 `{ status: "ok" }` |
+| **强制远端鉴权** | 强 Token + `429` 防暴力破解 + IP 白名单         | 非本机直连请求即使未配置 Token 也会被直接拒绝（`403`）；同一 IP 连续 8 次认证失败自动锁定 15 分钟（`429`）；可选 `http.allowedIps` 限制来源 IP                                     |
+| **防提权锁**     | 远端策略/审计锁 + 只读模式                      | 默认禁止远端 MCP 调用 `system_update_policy` 篡改权限或 `system_cleanup_audit_logs` 擦除日志；支持开启 `security.readOnlyRemote` 将远端切换为全只读模式                            |
+| **高危凭据盾**   | `security.protectSensitiveFiles`（默认 `true`） | 即使处于 `full` 全盘模式，仍强制拒绝读取 `mcp-config.json`（含 Token 与数据库密码）、`~/.ssh`、`~/.aws`、`~/.gnupg`、Chrome/Edge 密码库与系统凭据目录                              |
+| **路径与命令墙** | `restricted` 白名单 + `realpath` + 危险命令拦截 | `--mode restricted` 仅限 `allowedRoots` 内读写，拒绝符号链接逃逸，默认拦截高危破坏性命令                                                                                           |
+| **外链收敛**     | 限时限次 `/artifacts/` + 紧急熔断               | 截图/分享外链默认 10 分钟过期且最多访问 10 次；控制台支持一键「紧急熔断」断开全部在线 MCP 会话、作废全部外链并轮换新 Token                                                         |
+| **安全响应头**   | `nosniff` / `DENY` / `no-referrer` / `noindex`  | 所有 HTTP 响应默认携带防点击劫持、禁止搜索引擎收录与严格 MIME 校验头；私有配置文件与审计日志已 `.gitignore`                                                                        |
 
-> 公网接入三原则：**务必启用强随机 Token**（一键启动自动生成）· **按需切换 `restricted` 并把 `~/.ssh`、凭据目录加入 `blockedPaths`** · **用完即「一键关闭」**。
+> 公网接入建议：**开启 `ui.localOnly=true` 与 `restricted` 目录白名单** · **关闭 `allowQueryToken`（能用 Header `Authorization: Bearer ...` 就不用 URL 参数）** · **按需开启 `readOnlyRemote`，疑似泄露时点「紧急熔断」**。
 
 ---
 
 ## REST API 速查
 
-控制台与 MCP 共用同一套工具注册表，以下 REST 端点可用于脚本化集成或自建前端（除 `/health` 外均受 Token 鉴权保护，需 `ui.enabled=true`）。
+控制台与 MCP 共用同一套工具注册表，以下 REST 端点可用于脚本化集成或自建前端（当 `ui.localOnly=true` 时仅限本机访问，且除 `/health` 外均受 Token 鉴权保护）。
 
 | 方法          | 路径                                                                                           | 说明                                                                                                           |
 | ------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET`         | `/health`                                                                                      | 公开健康检查：版本、传输端点、会话数、公网地址、权限模式                                                       |
-| `GET`         | `/api/tools`                                                                                   | 列出 63 个工具的描述符（名称、分类、参数 Schema、默认值）                                                      |
+| `GET`         | `/health`                                                                                      | 健康检查（远端未鉴权仅返回 `{ status: "ok" }`；本机或携带 Token 返回完整运行时元信息）                         |
+| `GET`         | `/api/tools`                                                                                   | 列出 89 个工具的描述符（名称、分类、参数 Schema、默认值）                                                      |
+| `GET`         | `/api/security/status`                                                                         | 查看当前在线 MCP/SSE 会话数、有效临时外链数、被封禁 IP 与安全策略自检快照                                      |
+| `POST`        | `/api/auth/emergency-revoke`                                                                   | 紧急安全熔断：立即断开所有远端会话、作废全部 `/artifacts/` 外链并轮换 Bearer Token（可选同时关闭公网隧道）     |
 | `POST`        | `/api/tools/:name`                                                                             | 调用任意工具，Body 为参数 JSON，返回 `{ ok, data, durationMs }`                                                |
 | `GET`         | `/api/antigravity/official`                                                                    | 获取官方 Antigravity 模型列表、实时额度重置倒计时、输出速度与遥测统计                                          |
 | `GET\|POST`   | `/api/antigravity/conversations`、`/conversations/:id`、`/conversations/:id/rename`            | 合并读取 CLI / IDE 本地历史对话列表与多轮详情，支持持久化自定义会话标题                                        |

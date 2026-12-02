@@ -119,10 +119,21 @@ function describeZodShape(shape: RawShape): ToolParamDescriptor[] {
   });
 }
 
+export type ToolExecutionGuard = (
+  source: AuditSource,
+  toolName: string,
+  auditCategory: AuditCategory,
+) => string | null;
+
 export class ToolRegistry {
   private readonly tools = new Map<string, RegisteredToolEntry>();
+  private guard: ToolExecutionGuard | null = null;
 
   constructor(private readonly audit: AuditLogger) {}
+
+  setExecutionGuard(guard: ToolExecutionGuard | null): void {
+    this.guard = guard;
+  }
 
   register<Shape extends RawShape>(
     server: McpServer,
@@ -144,6 +155,12 @@ export class ToolRegistry {
     ): Promise<CallToolResult> => {
       const startedAt = Date.now();
       try {
+        if (this.guard) {
+          const rejection = this.guard(source, meta.name, meta.auditCategory);
+          if (rejection) {
+            throw new Error(rejection);
+          }
+        }
         const parsed = zodObject.parse(rawArgs);
         const result = await cb(parsed);
         const isErr = Boolean(result.isError);

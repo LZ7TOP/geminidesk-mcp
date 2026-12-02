@@ -115,6 +115,13 @@ export interface McpConfig {
     enabled: boolean;
     title: string;
     requireConfirm: boolean;
+    localOnly: boolean;
+  };
+  security: {
+    protectSensitiveFiles: boolean;
+    allowMcpPolicyUpdate: boolean;
+    allowMcpAuditCleanup: boolean;
+    readOnlyRemote: boolean;
   };
   tunnel: {
     provider: 'cloudflared' | 'ngrok' | 'tailscale' | 'custom';
@@ -133,6 +140,7 @@ export interface McpConfig {
     allowQueryToken: boolean;
     stateless: boolean;
     corsOrigins: string[];
+    allowedIps: string[];
   };
 }
 
@@ -549,6 +557,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
   const fileBrowser = (fileCfg.browser ?? {}) as Record<string, unknown>;
   const fileAudit = (fileCfg.audit ?? {}) as Record<string, unknown>;
   const fileUi = (fileCfg.ui ?? {}) as Record<string, unknown>;
+  const fileSecurity = (fileCfg.security ?? {}) as Record<string, unknown>;
   const fileTunnel = (fileCfg.tunnel ?? {}) as Record<string, unknown>;
   const fileHttp = (fileCfg.http ?? {}) as Record<string, unknown>;
 
@@ -889,6 +898,34 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
         process.env.MCP_UI_REQUIRE_CONFIRM,
         typeof fileUi.requireConfirm === 'boolean' ? fileUi.requireConfirm : false,
       ),
+      localOnly: parseBooleanEnv(
+        process.env.MCP_UI_LOCAL_ONLY,
+        typeof fileUi.localOnly === 'boolean' ? fileUi.localOnly : true,
+      ),
+    },
+    security: {
+      protectSensitiveFiles: parseBooleanEnv(
+        process.env.MCP_PROTECT_SENSITIVE_FILES,
+        typeof fileSecurity.protectSensitiveFiles === 'boolean'
+          ? fileSecurity.protectSensitiveFiles
+          : true,
+      ),
+      allowMcpPolicyUpdate: parseBooleanEnv(
+        process.env.MCP_ALLOW_MCP_POLICY_UPDATE,
+        typeof fileSecurity.allowMcpPolicyUpdate === 'boolean'
+          ? fileSecurity.allowMcpPolicyUpdate
+          : false,
+      ),
+      allowMcpAuditCleanup: parseBooleanEnv(
+        process.env.MCP_ALLOW_MCP_AUDIT_CLEANUP,
+        typeof fileSecurity.allowMcpAuditCleanup === 'boolean'
+          ? fileSecurity.allowMcpAuditCleanup
+          : false,
+      ),
+      readOnlyRemote: parseBooleanEnv(
+        process.env.MCP_READ_ONLY_REMOTE,
+        typeof fileSecurity.readOnlyRemote === 'boolean' ? fileSecurity.readOnlyRemote : false,
+      ),
     },
     tunnel: {
       provider:
@@ -951,6 +988,11 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
         typeof fileHttp.stateless === 'boolean' ? fileHttp.stateless : false,
       ),
       corsOrigins: fileCorsOrigins,
+      allowedIps: process.env.MCP_HTTP_ALLOWED_IPS
+        ? process.env.MCP_HTTP_ALLOWED_IPS.split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : (parseStringArray(fileHttp.allowedIps) ?? []),
     },
   };
 }
@@ -980,6 +1022,7 @@ export interface ConfigPatch {
   browser?: Partial<McpConfig['browser']>;
   audit?: Partial<McpConfig['audit']>;
   ui?: Partial<McpConfig['ui']>;
+  security?: Partial<McpConfig['security']>;
   tunnel?: {
     provider?: 'cloudflared' | 'ngrok' | 'tailscale' | 'custom';
     customPublicUrl?: string;
@@ -994,6 +1037,7 @@ export interface ConfigPatch {
     allowQueryToken?: boolean;
     stateless?: boolean;
     corsOrigins?: string[];
+    allowedIps?: string[];
   };
 }
 
@@ -1191,6 +1235,10 @@ export class ConfigStore {
         ...this.current.ui,
         ...patch.ui,
       },
+      security: {
+        ...this.current.security,
+        ...patch.security,
+      },
       tunnel: {
         ...this.current.tunnel,
         ...(patch.tunnel?.provider !== undefined ? { provider: patch.tunnel.provider } : {}),
@@ -1220,6 +1268,9 @@ export class ConfigStore {
           : {}),
         ...(patch.http?.stateless !== undefined ? { stateless: patch.http.stateless } : {}),
         ...(patch.http?.corsOrigins !== undefined ? { corsOrigins: patch.http.corsOrigins } : {}),
+        ...(patch.http?.allowedIps !== undefined
+          ? { allowedIps: patch.http.allowedIps.map((ip) => ip.trim()).filter(Boolean) }
+          : {}),
         ...(patch.http?.authToken !== undefined
           ? { authToken: patch.http.authToken.trim() || undefined }
           : {}),
@@ -1256,6 +1307,7 @@ export class ConfigStore {
       browser: this.current.browser,
       audit: this.current.audit,
       ui: this.current.ui,
+      security: this.current.security,
       tunnel: {
         provider: this.current.tunnel.provider,
         customPublicUrl: this.current.tunnel.customPublicUrl,
@@ -1273,6 +1325,7 @@ export class ConfigStore {
         allowQueryToken: this.current.http.allowQueryToken,
         stateless: this.current.http.stateless,
         corsOrigins: this.current.http.corsOrigins,
+        allowedIps: this.current.http.allowedIps,
       },
     };
 
@@ -1309,6 +1362,7 @@ export class ConfigStore {
     const fileBrowser = (cfg.browser ?? {}) as Record<string, unknown>;
     const fileAudit = (cfg.audit ?? {}) as Record<string, unknown>;
     const fileUi = (cfg.ui ?? {}) as Record<string, unknown>;
+    const fileSecurity = (cfg.security ?? {}) as Record<string, unknown>;
     const fileTunnel = (cfg.tunnel ?? {}) as Record<string, unknown>;
     const fileHttp = (cfg.http ?? {}) as Record<string, unknown>;
 
@@ -1486,6 +1540,21 @@ export class ConfigStore {
         ...(typeof fileUi.requireConfirm === 'boolean'
           ? { requireConfirm: fileUi.requireConfirm }
           : {}),
+        ...(typeof fileUi.localOnly === 'boolean' ? { localOnly: fileUi.localOnly } : {}),
+      },
+      security: {
+        ...(typeof fileSecurity.protectSensitiveFiles === 'boolean'
+          ? { protectSensitiveFiles: fileSecurity.protectSensitiveFiles }
+          : {}),
+        ...(typeof fileSecurity.allowMcpPolicyUpdate === 'boolean'
+          ? { allowMcpPolicyUpdate: fileSecurity.allowMcpPolicyUpdate }
+          : {}),
+        ...(typeof fileSecurity.allowMcpAuditCleanup === 'boolean'
+          ? { allowMcpAuditCleanup: fileSecurity.allowMcpAuditCleanup }
+          : {}),
+        ...(typeof fileSecurity.readOnlyRemote === 'boolean'
+          ? { readOnlyRemote: fileSecurity.readOnlyRemote }
+          : {}),
       },
       tunnel: {
         ...(fileTunnel.provider === 'custom' ||
@@ -1521,6 +1590,9 @@ export class ConfigStore {
         ...(typeof fileHttp.authToken === 'string' ? { authToken: fileHttp.authToken } : {}),
         ...(parseStringArray(fileHttp.corsOrigins)
           ? { corsOrigins: parseStringArray(fileHttp.corsOrigins) }
+          : {}),
+        ...(parseStringArray(fileHttp.allowedIps)
+          ? { allowedIps: parseStringArray(fileHttp.allowedIps) }
           : {}),
       },
     };
