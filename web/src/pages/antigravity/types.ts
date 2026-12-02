@@ -117,6 +117,7 @@ export interface ConversationItem {
 
 export interface TaskSummary {
   id: string;
+  triggerSource?: 'mcp' | 'web';
   prompt: string;
   workspace: string;
   conversationId: string | null;

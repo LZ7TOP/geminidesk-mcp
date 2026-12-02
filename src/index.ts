@@ -1655,6 +1655,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               configStore,
               {
                 prompt,
+                triggerSource: 'web',
                 workspace: body.workspace,
                 addDirs: Array.isArray(body.addDirs) ? body.addDirs : [],
                 model: body.model,

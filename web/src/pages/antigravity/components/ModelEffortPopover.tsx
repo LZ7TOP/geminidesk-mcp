@@ -42,13 +42,13 @@ export function ModelEffortPopover({
         type="button"
         onClick={onToggle}
         disabled={switchingModel}
-        className="inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition hover:opacity-90"
+        data-prism-tip="切换官方模型与推理深度"
+        className="prism-tip-trigger inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition active:scale-[0.97] hover:opacity-90"
         style={{
           borderColor: open ? 'var(--prism-accent)' : 'var(--prism-border-strong)',
           background: 'var(--prism-surface-2)',
           color: 'var(--prism-text)',
         }}
-        title="点击切换官方模型与推理强度"
       >
         <ProviderBrandIcon
           provider={activeModelObj?.provider}

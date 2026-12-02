@@ -23,6 +23,7 @@ export function useAntigravitySession({
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [compressingId, setCompressingId] = useState<string | null>(null);
   const [compressResult, setCompressResult] = useState<CompressResult | null>(null);
+  const [selectedTaskDetail, setSelectedTaskDetail] = useState<TaskDetail | null>(null);
 
   const loadConversations = useCallback(async () => {
     setLoadingConvs(true);
@@ -105,38 +106,46 @@ export function useAntigravitySession({
     async (taskId: string) => {
       try {
         const detail = await callTool<TaskDetail>('antigravity_get_task', { taskId });
-        const turn: ChatTurn = {
-          id: detail.id,
-          prompt: detail.promptFull || detail.prompt,
-          response: detail.stdout || '',
-          thinking: detail.thinking || '',
-          stderr: detail.stderr || '',
-          error: detail.error,
-          model: detail.model,
-          workspace: detail.workspace,
-          conversationId: detail.conversationId,
-          status: detail.status,
-          startedAt: detail.startedAt,
-          durationMs: detail.durationMs,
-          ttftMs: detail.ttftMs,
-          tokensPerSec: detail.tokensPerSec,
-          usageSource: detail.usageSource || 'estimated',
-          usage: {
-            inputTokens: detail.inputTokens || 0,
-            outputTokens: detail.outputTokens || 0,
-            thinkingTokens: detail.thinkingTokens || 0,
-            cacheReadTokens: detail.cacheReadTokens || 0,
-            totalTokens: detail.totalTokens || 0,
-          },
-          steps: detail.steps || [],
-        };
-        setTurns([turn]);
-        if (detail.workspace) setWorkspace(detail.workspace);
+        setSelectedTaskDetail(detail);
       } catch (err) {
         notify((err as Error).message, 'err');
       }
     },
-    [notify, setTurns, setWorkspace],
+    [notify],
+  );
+
+  const handleLoadTaskInChat = useCallback(
+    (detail: TaskDetail) => {
+      const turn: ChatTurn = {
+        id: detail.id,
+        prompt: detail.promptFull || detail.prompt,
+        response: detail.stdout || '',
+        thinking: detail.thinking || '',
+        stderr: detail.stderr || '',
+        error: detail.error,
+        model: detail.model,
+        workspace: detail.workspace,
+        conversationId: detail.conversationId,
+        status: detail.status,
+        startedAt: detail.startedAt,
+        durationMs: detail.durationMs,
+        ttftMs: detail.ttftMs,
+        tokensPerSec: detail.tokensPerSec,
+        usageSource: detail.usageSource || 'estimated',
+        usage: {
+          inputTokens: detail.inputTokens || 0,
+          outputTokens: detail.outputTokens || 0,
+          thinkingTokens: detail.thinkingTokens || 0,
+          cacheReadTokens: detail.cacheReadTokens || 0,
+          totalTokens: detail.totalTokens || 0,
+        },
+        steps: detail.steps || [],
+      };
+      setTurns([turn]);
+      if (detail.workspace) setWorkspace(detail.workspace);
+      setSelectedTaskDetail(null);
+    },
+    [setTurns, setWorkspace],
   );
 
   const handleCompressConversation = useCallback(
@@ -216,10 +225,13 @@ export function useAntigravitySession({
     compressingId,
     compressResult,
     setCompressResult,
+    selectedTaskDetail,
+    setSelectedTaskDetail,
     loadConversations,
     loadTasks,
     handleSelectConversation,
     handleOpenHistoryTask,
+    handleLoadTaskInChat,
     handleCompressConversation,
     handleRenameConversation,
     handleStartNewConversation,

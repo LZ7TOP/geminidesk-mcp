@@ -11,6 +11,7 @@ import { LinkedStrip } from './components/LinkedStrip';
 import { MessageStream } from './components/MessageStream';
 import { ComposerFooter } from './components/ComposerFooter';
 import { CompressResultModal } from './components/CompressResultModal';
+import { TaskDetailModal } from './components/TaskDetailModal';
 
 export function AntigravityPage(props: AntigravityPageProps) {
   const { onJumpView, notify } = props;
@@ -131,7 +132,7 @@ export function AntigravityPage(props: AntigravityPageProps) {
             onPromptChange={page.setPrompt}
             workspace={page.workspace}
             execMode={page.execMode}
-            onCycleExecMode={page.cycleExecMode}
+            onSelectExecMode={page.setExecMode}
             autoApprove={page.autoApprove}
             onToggleAutoApprove={() => page.setAutoApprove((v) => !v)}
             sandbox={page.sandbox}
@@ -187,6 +188,12 @@ export function AntigravityPage(props: AntigravityPageProps) {
         isPrismDark={ui.isPrismDark}
         onClose={() => session.setCompressResult(null)}
         onStartWithSummary={page.handleStartWithSummary}
+      />
+      <TaskDetailModal
+        detail={session.selectedTaskDetail}
+        isPrismDark={ui.isPrismDark}
+        onClose={() => session.setSelectedTaskDetail(null)}
+        onLoadInChat={session.handleLoadTaskInChat}
       />
     </div>
   );

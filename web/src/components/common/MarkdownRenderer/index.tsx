@@ -40,12 +40,23 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
             <PrismCodeBlock key={`code-${idx}`} code={seg.content} lang={seg.lang || 'text'} />
           );
         }
-        const html = DOMPurify.sanitize(marked.parse(seg.content, { async: false }) as string, {
+        let html = DOMPurify.sanitize(marked.parse(seg.content, { async: false }) as string, {
           ADD_ATTR: ['target', 'rel'],
         });
+        const isLastSeg = idx === segments.length - 1;
+        if (isStreaming && isLastSeg) {
+          const caret = '<span class="prism-stream-caret" aria-hidden="true"></span>';
+          const injected = html.replace(
+            /(<\/(?:p|li|h[1-6]|blockquote|td|th)>\s*)$/i,
+            `${caret}$1`,
+          );
+          html = injected !== html ? injected : `${html}${caret}`;
+        }
         return <div key={`md-${idx}`} dangerouslySetInnerHTML={{ __html: html }} />;
       })}
-      {isStreaming && <span className="prism-stream-caret" aria-hidden="true" />}
+      {isStreaming && segments.length > 0 && segments[segments.length - 1].type !== 'markdown' && (
+        <span className="prism-stream-caret" aria-hidden="true" />
+      )}
     </div>
   );
 });

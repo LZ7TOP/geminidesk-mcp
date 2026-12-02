@@ -16,7 +16,16 @@ export interface ContextVialProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
 }
 
-/** Obsidian Prism 512K 浅水上下文玻璃瓶 + 浮层 */
+function formatContextWindowBadge(cw: number): string {
+  if (!cw || cw <= 0) return '—';
+  if (cw >= 1_000_000) {
+    const m = cw / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  return `${Math.round(cw / 1000)}K`;
+}
+
+/** Obsidian Prism 动态上下文玻璃瓶 + 浮层 */
 export function ContextVial({
   percent,
   usedTokens,
@@ -30,6 +39,7 @@ export function ContextVial({
   containerRef,
 }: ContextVialProps) {
   const clipId = useId();
+  const cwLabel = formatContextWindowBadge(contextWindow);
   const clamped = Math.max(5, Math.min(100, percent));
   const fillColor = percent >= 80 ? '#f43f5e' : percent >= 50 ? '#f59e0b' : 'var(--prism-accent)';
   const fillHeight = Math.round((clamped / 100) * 18);
@@ -40,8 +50,8 @@ export function ContextVial({
       <button
         type="button"
         onClick={onToggle}
-        title={`512K 上下文占用 ${percent}% (${formatNumber(usedTokens)} / ${formatNumber(contextWindow)}) — 点击查看详情或压缩`}
-        className="inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] transition active:scale-[0.97] hover:opacity-90"
+        data-prism-tip={`上下文水位 · ${cwLabel} 窗口 (${formatNumber(usedTokens)} / ${formatNumber(contextWindow)})`}
+        className="prism-tip-trigger inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] transition active:scale-[0.97] hover:opacity-90"
         style={{
           borderColor: open ? 'var(--prism-accent)' : 'var(--prism-border-strong)',
           background: open ? 'var(--prism-accent-soft)' : 'var(--prism-surface-2)',
@@ -93,7 +103,7 @@ export function ContextVial({
       {open && (
         <div className="prism-popover-up prism-popover-surface absolute bottom-9 right-0 z-50 w-[272px] rounded-2xl p-3">
           <div className="mb-2 flex items-center justify-between text-xs font-semibold">
-            <span>512K 上下文水位</span>
+            <span>{cwLabel} 上下文水位</span>
             <button
               type="button"
               onClick={onClose}

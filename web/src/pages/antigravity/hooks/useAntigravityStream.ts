@@ -108,7 +108,7 @@ export function useAntigravityStream({
             estimatedInputTokens: 0,
             estimatedOutputTokens: 0,
             estimatedTotalTokens: 0,
-            contextWindow: official?.activeModelMeta?.contextWindow || 512_000,
+            contextWindow: official?.activeModelMeta?.contextWindow || 1_000_000,
             occupancyPercent: 0,
           };
           linkedConvRef.current = nextConv;

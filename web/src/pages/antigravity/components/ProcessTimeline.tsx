@@ -56,6 +56,10 @@ export function ProcessTimeline({
         .filter(Boolean)
         .join(' · ') || '执行流程';
 
+  const hasThinkingBody = Boolean(turn.thinking?.trim());
+  const showThinkingRow =
+    hasThinkingBody || (isRunning && !turn.response && toolSteps.length === 0);
+
   return (
     <div
       className="mb-3 overflow-hidden rounded-xl border"
@@ -100,51 +104,33 @@ export function ProcessTimeline({
         </span>
       </button>
 
-      {timelineOpen && (
+      {timelineOpen && (showThinkingRow || toolSteps.length > 0) && (
         <div
           className="space-y-2 border-t px-3 py-2.5 text-xs"
           style={{ borderColor: 'var(--prism-border)' }}
         >
-          {((isRunning && !turn.response && toolSteps.length === 0) ||
-            turn.thinking ||
-            totalThinkTokens > 0) && (
-            <div className="flex items-start gap-2.5">
-              <div
-                className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md"
-                style={{
-                  background: 'var(--prism-accent-soft)',
-                  color: 'var(--prism-accent)',
-                }}
-              >
-                <Brain className="h-3 w-3" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="font-medium" style={{ color: 'var(--prism-text)' }}>
-                    思考与推理规划
-                  </span>
-                  <span
-                    className="font-mono text-[10.5px]"
-                    style={{ color: 'var(--prism-text-dim)' }}
-                  >
-                    {totalThinkTokens > 0
-                      ? `${formatNumber(totalThinkTokens)} tokens`
-                      : `${liveElapsedSec.toFixed(1)}s`}
-                  </span>
+          {showThinkingRow && (
+            <div className="min-w-0">
+              {hasThinkingBody ? (
+                <div
+                  className="max-h-48 overflow-y-auto rounded-lg border px-2.5 py-2 text-[11.5px] leading-relaxed whitespace-pre-wrap"
+                  style={{
+                    borderColor: 'var(--prism-border)',
+                    background: 'var(--prism-surface)',
+                    color: 'var(--prism-text-muted)',
+                  }}
+                >
+                  {turn.thinking}
                 </div>
-                {turn.thinking && (
-                  <div
-                    className="mt-1.5 max-h-48 overflow-y-auto rounded-lg border px-2.5 py-2 text-[11.5px] leading-relaxed whitespace-pre-wrap"
-                    style={{
-                      borderColor: 'var(--prism-border)',
-                      background: 'var(--prism-surface)',
-                      color: 'var(--prism-text-muted)',
-                    }}
-                  >
-                    {turn.thinking}
-                  </div>
-                )}
-              </div>
+              ) : (
+                <div
+                  className="flex items-center justify-between text-[11px]"
+                  style={{ color: 'var(--prism-text-dim)' }}
+                >
+                  <span>正在进行深度推理与步骤规划…</span>
+                  <span className="font-mono text-[10.5px]">{liveElapsedSec.toFixed(1)}s</span>
+                </div>
+              )}
             </div>
           )}
 

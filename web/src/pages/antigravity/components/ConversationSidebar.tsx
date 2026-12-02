@@ -294,53 +294,70 @@ export function ConversationSidebar({
           </div>
         </>
       ) : (
-        <div className="flex-1 space-y-1 overflow-y-auto p-2">
-          {tasks.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => onOpenHistoryTask(t.id)}
-              className="w-full rounded-xl border p-2.5 text-left transition hover:opacity-90"
-              style={{
-                borderColor: 'var(--prism-border)',
-                background: 'var(--prism-surface)',
-              }}
-            >
-              <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                <span
-                  className="flex items-center gap-1.5 font-mono"
-                  style={{ color: 'var(--prism-text-muted)' }}
-                >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{
-                      background:
-                        t.status === 'completed'
-                          ? '#10b981'
-                          : t.status === 'running'
-                            ? '#6366f1'
-                            : '#f43f5e',
-                    }}
-                  />
-                  {t.model}
-                </span>
-                <span className="font-mono text-[10px]" style={{ color: 'var(--prism-text-dim)' }}>
-                  {formatDuration(t.durationMs)}
-                </span>
-              </div>
-              <div className="mt-1 line-clamp-2 text-xs">{t.prompt}</div>
-              <div
-                className="mt-1 flex items-center justify-between font-mono text-[10px]"
-                style={{ color: 'var(--prism-text-dim)' }}
+        <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
+          {tasks.map((t) => {
+            const isMcp = t.triggerSource !== 'web';
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onOpenHistoryTask(t.id)}
+                className="prism-sidebar-item w-full rounded-xl border p-2.5 text-left"
+                style={{
+                  borderColor: 'var(--prism-border)',
+                  background: 'var(--prism-surface)',
+                }}
               >
-                <span>{formatNumber(t.totalTokens)} tok</span>
-                <span>{t.tokensPerSec} tok/s</span>
-              </div>
-            </button>
-          ))}
+                <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                  <span
+                    className="flex min-w-0 items-center gap-1.5 font-mono"
+                    style={{ color: 'var(--prism-text-muted)' }}
+                  >
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{
+                        background:
+                          t.status === 'completed'
+                            ? '#10b981'
+                            : t.status === 'running'
+                              ? '#6366f1'
+                              : '#f43f5e',
+                      }}
+                    />
+                    <span
+                      className="shrink-0 rounded px-1 py-px text-[9px] font-semibold uppercase"
+                      style={{
+                        background: isMcp ? 'rgba(139,92,246,0.16)' : 'var(--prism-accent-soft)',
+                        color: isMcp ? '#a78bfa' : 'var(--prism-accent)',
+                      }}
+                    >
+                      {isMcp ? 'MCP' : 'Web'}
+                    </span>
+                    <span className="truncate">{t.model}</span>
+                  </span>
+                  <span
+                    className="shrink-0 font-mono text-[10px]"
+                    style={{ color: 'var(--prism-text-dim)' }}
+                  >
+                    {formatDuration(t.durationMs)}
+                  </span>
+                </div>
+                <div className="mt-1 line-clamp-2 text-xs leading-snug">{t.prompt}</div>
+                <div
+                  className="mt-1.5 flex items-center justify-between font-mono text-[10px]"
+                  style={{ color: 'var(--prism-text-dim)' }}
+                >
+                  <span>
+                    {formatNumber(t.totalTokens)} tok · {t.tokensPerSec} tok/s
+                  </span>
+                  <span>{formatRelTime(t.startedAt)}</span>
+                </div>
+              </button>
+            );
+          })}
           {!tasks.length && (
             <div className="py-10 text-center text-xs" style={{ color: 'var(--prism-text-dim)' }}>
-              暂无本次启动后的任务记录
+              暂无 MCP 或控制台调用记录
             </div>
           )}
         </div>

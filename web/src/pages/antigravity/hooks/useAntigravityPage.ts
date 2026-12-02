@@ -88,7 +88,7 @@ export function useAntigravityPage({ config, onConfigUpdated, notify }: Antigrav
   }, [workspace, quota.official, session.conversations, config]);
 
   const activeContextInfo = useMemo(() => {
-    const cw = quota.official?.activeModelMeta?.contextWindow || 512_000;
+    const cw = quota.official?.activeModelMeta?.contextWindow || 1_000_000;
     const latest = turns.length > 0 ? turns[turns.length - 1].usage.totalTokens : 0;
     const used = Math.max(session.linkedConv?.estimatedTotalTokens || 0, latest);
     return {
@@ -99,10 +99,6 @@ export function useAntigravityPage({ config, onConfigUpdated, notify }: Antigrav
   }, [session.linkedConv, turns, quota.official]);
 
   const disabled = config?.antigravity ? !config.antigravity.enabled : false;
-
-  const cycleExecMode = useCallback(() => {
-    setExecMode((m) => (m === 'auto' ? 'plan' : m === 'plan' ? 'accept-edits' : 'auto'));
-  }, []);
 
   const handleSend = useCallback(() => {
     const text = prompt;
@@ -145,7 +141,7 @@ export function useAntigravityPage({ config, onConfigUpdated, notify }: Antigrav
     workspace,
     setWorkspace,
     execMode,
-    cycleExecMode,
+    setExecMode,
     setEffort,
     autoApprove,
     setAutoApprove,

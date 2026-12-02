@@ -76,6 +76,7 @@ export interface AntigravityStepEvent {
 
 export interface AntigravityTaskRecord {
   id: string;
+  triggerSource?: 'mcp' | 'web';
   prompt: string;
   workspace: string;
   addDirs: string[];
@@ -211,12 +212,52 @@ const OFFICIAL_CACHE_PATH = path.join(
   'logs',
   'antigravity-official-cache.json',
 );
+const TASKS_STORE_PATH = path.join(
+  os.homedir(),
+  '.local-system-mcp',
+  'logs',
+  'antigravity-tasks.json',
+);
 
 const taskHistory: AntigravityTaskRecord[] = [];
 const activeHandles = new Map<string, StreamCommandHandle>();
 
 let cachedModels: { expiresAt: number; data: OfficialModelsResult } | null = null;
 let cachedQuota: { expiresAt: number; data: OfficialQuotaInfo } | null = null;
+
+function loadTaskHistoryFromDisk(): void {
+  try {
+    if (!fsSync.existsSync(TASKS_STORE_PATH)) return;
+    const parsed = JSON.parse(fsSync.readFileSync(TASKS_STORE_PATH, 'utf8')) as unknown;
+    if (Array.isArray(parsed)) {
+      for (const item of parsed.slice(0, MAX_TASK_HISTORY)) {
+        if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
+          const rec = item as AntigravityTaskRecord;
+          if (rec.status === 'running') rec.status = 'cancelled';
+          taskHistory.push(rec);
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt task store
+  }
+}
+
+function saveTaskHistoryToDisk(): void {
+  try {
+    fsSync.mkdirSync(path.dirname(TASKS_STORE_PATH), { recursive: true });
+    const snapshot = taskHistory.slice(0, MAX_TASK_HISTORY).map((t) => ({
+      ...t,
+      stdout: t.stdout.length > 24_000 ? `${t.stdout.slice(0, 24_000)}\n…(已截断)` : t.stdout,
+      thinking:
+        t.thinking.length > 12_000 ? `${t.thinking.slice(0, 12_000)}\n…(已截断)` : t.thinking,
+      stderr: t.stderr.length > 4_000 ? t.stderr.slice(-4_000) : t.stderr,
+    }));
+    fsSync.writeFileSync(TASKS_STORE_PATH, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8');
+  } catch {
+    // non-blocking
+  }
+}
 
 function loadOfficialDiskCache(): void {
   try {
@@ -227,7 +268,13 @@ function loadOfficialDiskCache(): void {
     };
     const now = Date.now();
     if (raw.models && Array.isArray(raw.models.models) && raw.models.models.length > 0) {
-      cachedModels = { expiresAt: now + MODELS_CACHE_TTL_MS, data: raw.models };
+      cachedModels = {
+        expiresAt: now + MODELS_CACHE_TTL_MS,
+        data: {
+          ...raw.models,
+          models: raw.models.models.map((m) => classifyModelInfo(m.id, m.label)),
+        },
+      };
     }
     if (raw.quota && Array.isArray(raw.quota.groups) && raw.quota.groups.length > 0) {
       cachedQuota = { expiresAt: now + QUOTA_CACHE_TTL_MS, data: raw.quota };
@@ -251,6 +298,7 @@ function saveOfficialDiskCache(): void {
 }
 
 loadOfficialDiskCache();
+loadTaskHistoryFromDisk();
 
 export function invalidateOfficialCache(): void {
   cachedQuota = null;
@@ -305,10 +353,13 @@ function classifyModelInfo(id: string, rawLabel?: string): AntigravityModelInfo 
     accent = 'amber';
   }
 
-  let contextWindow = 512_000;
-  if (lower.includes('gemini-3') || lower.includes('gemini-2.5')) contextWindow = 1_000_000;
+  let contextWindow = 1_000_000;
+  if (lower.includes('gemini')) contextWindow = 1_000_000;
   else if (lower.includes('claude')) contextWindow = 200_000;
-  else if (lower.includes('gpt')) contextWindow = 128_000;
+  else if (lower.includes('gpt-4.1')) contextWindow = 1_000_000;
+  else if (lower.includes('gpt') || lower.includes('o3') || lower.includes('o4'))
+    contextWindow = 200_000;
+  else contextWindow = 128_000;
 
   const family = label.replace(/\s*\([^)]*\)\s*$/, '').trim() || cleanId;
 
@@ -421,6 +472,7 @@ function commitTaskUsage(task: AntigravityTaskRecord): void {
     usageStore.peakTokensPerSec = task.tokensPerSec;
   }
   saveUsageStore();
+  saveTaskHistoryToDisk();
 }
 
 export function resolveAgyExecutable(configuredPath: string): string {
@@ -1314,11 +1366,13 @@ function recordTask(task: AntigravityTaskRecord): void {
   if (taskHistory.length > MAX_TASK_HISTORY) {
     taskHistory.length = MAX_TASK_HISTORY;
   }
+  saveTaskHistoryToDisk();
 }
 
 function summarizeTask(task: AntigravityTaskRecord) {
   return {
     id: task.id,
+    triggerSource: task.triggerSource || 'mcp',
     prompt: task.prompt.length > 200 ? `${task.prompt.slice(0, 200)}...` : task.prompt,
     workspace: task.workspace,
     addDirs: task.addDirs,
@@ -1400,6 +1454,7 @@ export function buildAgyPrintArgs(opts: {
 
 export interface StreamTaskOptions {
   prompt: string;
+  triggerSource?: 'mcp' | 'web';
   workspace?: string;
   addDirs?: string[];
   model?: string;
@@ -1534,6 +1589,7 @@ export async function startAntigravityTaskStream(
   const startedMs = Date.now();
   const task: AntigravityTaskRecord = {
     id: taskId,
+    triggerSource: options.triggerSource ?? 'mcp',
     prompt: options.prompt,
     workspace: targetWorkspace,
     addDirs: resolvedAddDirs,

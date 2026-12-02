@@ -1,5 +1,5 @@
-import React from 'react';
-import { FolderOpen, Send, Shield, Square, Zap } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, FolderOpen, Send, Shield, Square, Zap } from 'lucide-react';
 import type {
   ConversationItem,
   ExecMode,
@@ -11,12 +11,18 @@ import type {
 import { ContextVial } from './ContextVial';
 import { ModelEffortPopover } from './ModelEffortPopover';
 
+const EXEC_MODES: Array<{ key: ExecMode; label: string; desc: string; dot: string }> = [
+  { key: 'auto', label: 'Auto 自动执行', desc: '按需读写文件并执行命令', dot: '#10b981' },
+  { key: 'plan', label: 'Plan 规划模式', desc: '先分析方案，不直接改代码', dot: '#669df6' },
+  { key: 'accept-edits', label: 'Edit 直接编辑', desc: '自动接受文件修改加速开发', dot: '#f59e0b' },
+];
+
 export interface ComposerFooterProps {
   prompt: string;
   onPromptChange: (value: string) => void;
   workspace: string;
   execMode: ExecMode;
-  onCycleExecMode: () => void;
+  onSelectExecMode: (mode: ExecMode) => void;
   autoApprove: boolean;
   onToggleAutoApprove: () => void;
   sandbox: boolean;
@@ -51,7 +57,7 @@ export function ComposerFooter({
   onPromptChange,
   workspace,
   execMode,
-  onCycleExecMode,
+  onSelectExecMode,
   autoApprove,
   onToggleAutoApprove,
   sandbox,
@@ -80,6 +86,22 @@ export function ComposerFooter({
   onSend,
   onStop,
 }: ComposerFooterProps) {
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const modeRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (modeRef.current && !modeRef.current.contains(e.target as Node)) {
+        setModeMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [modeMenuOpen]);
+
+  const activeModeInfo = EXEC_MODES.find((m) => m.key === execMode) ?? EXEC_MODES[0];
+
   return (
     <div className="px-4 pb-3.5 pt-1 sm:px-6">
       <div className="prism-composer-card mx-auto max-w-[820px] rounded-2xl transition">
@@ -116,37 +138,95 @@ export function ComposerFooter({
               onSelectModel={onSelectModel}
             />
 
-            <button
-              type="button"
-              onClick={onCycleExecMode}
-              className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition hover:opacity-90"
-              style={{
-                borderColor: 'var(--prism-border)',
-                background: 'var(--prism-canvas)',
-                color: 'var(--prism-text-muted)',
-              }}
-              title="点击切换执行模式（Auto / Plan / Edit）"
-            >
-              <span
-                className="h-1.5 w-1.5 rounded-full"
+            <div ref={modeRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setModeMenuOpen((o) => !o)}
+                data-prism-tip={`执行模式：${activeModeInfo.label}（点击展开选择）`}
+                className="prism-tip-trigger inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition active:scale-[0.97] hover:opacity-90"
                 style={{
-                  background:
-                    execMode === 'auto' ? '#10b981' : execMode === 'plan' ? '#669df6' : '#f59e0b',
+                  borderColor: modeMenuOpen ? 'var(--prism-accent)' : 'var(--prism-border)',
+                  background: modeMenuOpen ? 'var(--prism-accent-soft)' : 'var(--prism-canvas)',
+                  color: 'var(--prism-text-muted)',
                 }}
-              />
-              <span>{execMode === 'auto' ? 'Auto' : execMode === 'plan' ? 'Plan' : 'Edit'}</span>
-            </button>
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ background: activeModeInfo.dot }}
+                />
+                <span>{execMode === 'auto' ? 'Auto' : execMode === 'plan' ? 'Plan' : 'Edit'}</span>
+                <ChevronDown
+                  className={`h-2.5 w-2.5 opacity-60 transition-transform duration-150 ${modeMenuOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {modeMenuOpen && (
+                <div className="prism-popover-up prism-popover-surface absolute bottom-9 left-0 z-50 w-56 rounded-xl p-1.5">
+                  <div
+                    className="px-2 py-1 text-[10px] font-semibold tracking-wide"
+                    style={{ color: 'var(--prism-text-dim)' }}
+                  >
+                    选择执行模式
+                  </div>
+                  {EXEC_MODES.map((m) => {
+                    const selected = m.key === execMode;
+                    return (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={() => {
+                          onSelectExecMode(m.key);
+                          setModeMenuOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition hover:opacity-90"
+                        style={{
+                          background: selected ? 'var(--prism-accent-soft)' : 'transparent',
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[11.5px] font-medium">
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ background: m.dot }}
+                            />
+                            <span
+                              style={{
+                                color: selected ? 'var(--prism-accent)' : 'var(--prism-text)',
+                              }}
+                            >
+                              {m.label}
+                            </span>
+                          </div>
+                          <div
+                            className="mt-0.5 pl-3 text-[10px]"
+                            style={{ color: 'var(--prism-text-dim)' }}
+                          >
+                            {m.desc}
+                          </div>
+                        </div>
+                        {selected && (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: 'var(--prism-accent)' }}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
               onClick={onOpenFolderPicker}
-              className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] transition hover:opacity-90"
+              data-prism-tip={`工作区目录：${workspace || '点击选择文件夹'}`}
+              className="prism-tip-trigger inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] transition active:scale-[0.97] hover:opacity-90"
               style={{
                 borderColor: 'var(--prism-border)',
                 background: 'var(--prism-canvas)',
                 color: 'var(--prism-text-muted)',
               }}
-              title={`当前工作区：${workspace || '未设置'}（点击浏览选择文件夹）`}
             >
               <FolderOpen className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
               <span className="max-w-[125px] truncate font-mono">
@@ -157,26 +237,28 @@ export function ComposerFooter({
             <button
               type="button"
               onClick={onToggleAutoApprove}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border transition"
+              data-prism-tip={
+                autoApprove ? '自动放行工具权限（已开启）' : '自动放行工具权限（点击开启）'
+              }
+              className="prism-tip-trigger inline-flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-[0.95]"
               style={{
                 borderColor: autoApprove ? 'rgba(245,158,11,0.5)' : 'var(--prism-border)',
                 background: autoApprove ? 'rgba(245,158,11,0.14)' : 'transparent',
                 color: autoApprove ? '#f59e0b' : 'var(--prism-text-dim)',
               }}
-              title={autoApprove ? '已开启：自动放行工具权限' : '自动放行工具权限（点击开启）'}
             >
               <Zap className="h-3 w-3" />
             </button>
             <button
               type="button"
               onClick={onToggleSandbox}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border transition"
+              data-prism-tip={sandbox ? '沙盒隔离模式（已开启）' : '沙盒隔离模式（点击开启）'}
+              className="prism-tip-trigger inline-flex h-7 w-7 items-center justify-center rounded-lg border transition active:scale-[0.95]"
               style={{
                 borderColor: sandbox ? 'rgba(16,185,129,0.5)' : 'var(--prism-border)',
                 background: sandbox ? 'rgba(16,185,129,0.14)' : 'transparent',
                 color: sandbox ? '#10b981' : 'var(--prism-text-dim)',
               }}
-              title={sandbox ? '已开启：沙盒模式' : '沙盒隔离模式（点击开启）'}
             >
               <Shield className="h-3 w-3" />
             </button>
