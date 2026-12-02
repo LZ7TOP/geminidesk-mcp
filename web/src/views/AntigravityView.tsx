@@ -2,6 +2,7 @@ import {
   Activity,
   AlertCircle,
   ArrowUpRight,
+  BarChart3,
   Bot,
   Brain,
   Check,
@@ -19,6 +20,8 @@ import {
   MessageSquare,
   Minimize2,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -29,12 +32,12 @@ import {
   Square,
   Terminal,
   Unlink,
-  User,
   Wrench,
   X,
   Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FolderPickerModal } from '../components/FolderPickerModal';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { apiFetch, callTool, consumeSseStream } from '../lib/api';
 import type { SanitizedConfig } from '../types';
@@ -106,11 +109,34 @@ interface OfficialSnapshot {
     error?: string;
   };
   telemetry: {
+    today?: {
+      date: string;
+      inputTokens: number;
+      outputTokens: number;
+      thinkingTokens: number;
+      cacheReadTokens: number;
+      totalTokens: number;
+      tasks: number;
+      successTasks: number;
+    };
+    lifetime?: {
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+      tasks: number;
+    };
     speed: {
       currentTokPerSec: number;
       avgTokPerSec: number;
       peakTokPerSec: number;
       avgTtftMs: number;
+      recentSeries?: Array<{
+        taskId: string;
+        tokPerSec: number;
+        totalTokens: number;
+        outputTokens: number;
+        status: string;
+      }>;
     };
   };
   fromCache?: boolean;
@@ -664,9 +690,81 @@ export function AntigravityView({
   const [sandbox, setSandbox] = useState(false);
   const [showWorkspaceBar, setShowWorkspaceBar] = useState(false);
 
-  // Popovers & Modals
+  // Popovers, Sidebar & Modals
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('geminidesk_prism_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [vialPopoverOpen, setVialPopoverOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
+  const modelPickerRef = useRef<HTMLDivElement | null>(null);
+  const vialRef = useRef<HTMLDivElement | null>(null);
+  const statsRef = useRef<HTMLDivElement | null>(null);
+  const themeRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('geminidesk_prism_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  // Close popovers cleanly on outside click or Esc (never on clicking inside!)
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (modelPickerOpen && modelPickerRef.current && !modelPickerRef.current.contains(target)) {
+        setModelPickerOpen(false);
+      }
+      if (vialPopoverOpen && vialRef.current && !vialRef.current.contains(target)) {
+        setVialPopoverOpen(false);
+      }
+      if (statsOpen && statsRef.current && !statsRef.current.contains(target)) {
+        setStatsOpen(false);
+      }
+      if (themeMenuOpen && themeRef.current && !themeRef.current.contains(target)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setModelPickerOpen(false);
+        setVialPopoverOpen(false);
+        setStatsOpen(false);
+        setThemeMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [modelPickerOpen, vialPopoverOpen, statsOpen, themeMenuOpen]);
+
+  const recentWorkspaces = useMemo(() => {
+    const set = new Set<string>();
+    if (workspace) set.add(workspace);
+    if (official?.defaultWorkspace) set.add(official.defaultWorkspace);
+    for (const c of conversations) {
+      if (c.workspace) set.add(c.workspace);
+    }
+    for (const r of config?.allowedRoots || []) {
+      if (r && r !== '/') set.add(r);
+    }
+    return Array.from(set);
+  }, [workspace, official, conversations, config]);
   const [compressingId, setCompressingId] = useState<string | null>(null);
   const [compressResult, setCompressResult] = useState<CompressResult | null>(null);
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
@@ -1281,7 +1379,26 @@ export function AntigravityView({
           background: 'color-mix(in srgb, var(--prism-surface) 90%, transparent)',
         }}
       >
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Sidebar Collapse Toggle */}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            className="hidden h-7 w-7 items-center justify-center rounded-lg border transition hover:opacity-90 md:inline-flex"
+            style={{
+              borderColor: 'var(--prism-border-strong)',
+              background: 'var(--prism-surface-2)',
+              color: 'var(--prism-text-muted)',
+            }}
+            title={sidebarCollapsed ? '展开侧边会话历史' : '收起侧边会话历史'}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-3.5 w-3.5" />
+            ) : (
+              <PanelLeftClose className="h-3.5 w-3.5" />
+            )}
+          </button>
+
           {/* Brand Crest + Live CLI Status */}
           <div className="flex items-center gap-2">
             <span
@@ -1362,8 +1479,199 @@ export function AntigravityView({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {/* Obsidian Prism Telemetry & Usage Stats Popover */}
+          <div ref={statsRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setStatsOpen((o) => !o);
+                setThemeMenuOpen(false);
+              }}
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition hover:opacity-90"
+              style={{
+                borderColor: statsOpen ? 'var(--prism-accent)' : 'var(--prism-border-strong)',
+                background: statsOpen ? 'var(--prism-accent-soft)' : 'var(--prism-surface-2)',
+                color: statsOpen ? 'var(--prism-accent)' : 'var(--prism-text)',
+              }}
+              title="查看额度、输出速度、TTFT 与会话统计"
+            >
+              <BarChart3 className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
+              <span className="hidden sm:inline">统计</span>
+            </button>
+
+            {statsOpen && (
+              <div
+                className="prism-popover-enter absolute right-0 top-8 z-50 w-84 rounded-2xl border p-3.5 shadow-2xl backdrop-blur-xl"
+                style={{
+                  background: 'var(--prism-surface)',
+                  borderColor: 'var(--prism-border-strong)',
+                  boxShadow: 'var(--prism-shadow)',
+                }}
+              >
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="text-xs font-semibold">Antigravity 遥测与额度统计</span>
+                  <button
+                    type="button"
+                    onClick={() => setStatsOpen(false)}
+                    style={{ color: 'var(--prism-text-dim)' }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Official Quota Buckets */}
+                {officialBuckets.length > 0 && (
+                  <div
+                    className="mb-2.5 space-y-2 rounded-xl border p-2.5"
+                    style={{
+                      borderColor: 'var(--prism-border)',
+                      background: 'var(--prism-canvas)',
+                    }}
+                  >
+                    <div
+                      className="text-[10.5px] font-medium"
+                      style={{ color: 'var(--prism-text-dim)' }}
+                    >
+                      官方额度池（实时重置倒计时）
+                    </div>
+                    {officialBuckets.map((b) => {
+                      const { countdown, exact } = formatResetCountdown(b.resetTime, nowMs);
+                      const tone = getBucketTone(b.remainingPercent);
+                      return (
+                        <div key={b.id} className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span>{b.window === '5h' ? '5 小时窗口' : '每周窗口'}</span>
+                            <span className="font-mono font-semibold" style={{ color: tone }}>
+                              {b.remainingPercent.toFixed(1)}% · {countdown} ({exact})
+                            </span>
+                          </div>
+                          <div
+                            className="h-1.5 w-full overflow-hidden rounded-full"
+                            style={{ background: 'var(--prism-surface-2)' }}
+                          >
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${Math.max(3, b.remainingPercent)}%`,
+                                background: tone,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Throughput & Latency KPI Grid */}
+                <div className="mb-2.5 grid grid-cols-3 gap-1.5 text-center font-mono">
+                  <div
+                    className="rounded-xl border p-2"
+                    style={{
+                      borderColor: 'var(--prism-border)',
+                      background: 'var(--prism-canvas)',
+                    }}
+                  >
+                    <div className="text-[10px]" style={{ color: 'var(--prism-text-dim)' }}>
+                      平均速度
+                    </div>
+                    <div
+                      className="mt-0.5 text-xs font-bold"
+                      style={{ color: 'var(--prism-accent)' }}
+                    >
+                      {official?.telemetry?.speed?.avgTokPerSec || 0} tok/s
+                    </div>
+                  </div>
+                  <div
+                    className="rounded-xl border p-2"
+                    style={{
+                      borderColor: 'var(--prism-border)',
+                      background: 'var(--prism-canvas)',
+                    }}
+                  >
+                    <div className="text-[10px]" style={{ color: 'var(--prism-text-dim)' }}>
+                      峰值速度
+                    </div>
+                    <div className="mt-0.5 text-xs font-bold">
+                      {official?.telemetry?.speed?.peakTokPerSec || 0} tok/s
+                    </div>
+                  </div>
+                  <div
+                    className="rounded-xl border p-2"
+                    style={{
+                      borderColor: 'var(--prism-border)',
+                      background: 'var(--prism-canvas)',
+                    }}
+                  >
+                    <div className="text-[10px]" style={{ color: 'var(--prism-text-dim)' }}>
+                      平均 TTFT
+                    </div>
+                    <div className="mt-0.5 text-xs font-bold">
+                      {official?.telemetry?.speed?.avgTtftMs
+                        ? `${(official.telemetry.speed.avgTtftMs / 1000).toFixed(2)}s`
+                        : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Speed Sparkline + Token Summary */}
+                <div
+                  className="space-y-2 rounded-xl border p-2.5 text-[11px]"
+                  style={{ borderColor: 'var(--prism-border)', background: 'var(--prism-canvas)' }}
+                >
+                  <div className="flex items-center justify-between">
+                    <span style={{ color: 'var(--prism-text-dim)' }}>近期输出速度曲线</span>
+                    <span className="font-mono text-[10.5px]">
+                      本地会话 {conversations.length} 个 · 累计任务{' '}
+                      {official?.telemetry?.lifetime?.tasks || 0} 次
+                    </span>
+                  </div>
+                  <div className="flex h-8 items-end gap-1">
+                    {(official?.telemetry?.speed?.recentSeries || []).slice(-14).map((pt, idx) => {
+                      const peak = Math.max(10, official?.telemetry?.speed?.peakTokPerSec || 10);
+                      const h = Math.max(14, Math.round((pt.tokPerSec / peak) * 100));
+                      return (
+                        <div
+                          key={`${pt.taskId}-${idx}`}
+                          className="flex-1 rounded-sm"
+                          style={{
+                            height: `${h}%`,
+                            background: 'var(--prism-accent)',
+                            opacity: 0.4 + (idx / 16) * 0.6,
+                          }}
+                          title={`${pt.tokPerSec} tok/s · ${formatNumber(pt.totalTokens)} tok`}
+                        />
+                      );
+                    })}
+                    {!(official?.telemetry?.speed?.recentSeries || []).length && (
+                      <div
+                        className="flex h-full w-full items-center justify-center text-[10.5px]"
+                        style={{ color: 'var(--prism-text-dim)' }}
+                      >
+                        发送对话后自动记录实时吞吐曲线
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    className="flex items-center justify-between border-t pt-2 font-mono text-[10.5px]"
+                    style={{ borderColor: 'var(--prism-border)', color: 'var(--prism-text-muted)' }}
+                  >
+                    <span>输入 {formatNumber(official?.telemetry?.today?.inputTokens || 0)}</span>
+                    <span>输出 {formatNumber(official?.telemetry?.today?.outputTokens || 0)}</span>
+                    <span>
+                      思考 {formatNumber(official?.telemetry?.today?.thinkingTokens || 0)}
+                    </span>
+                    <span style={{ color: '#10b981' }}>
+                      缓存 {formatNumber(official?.telemetry?.today?.cacheReadTokens || 0)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* 4-Palette Obsidian Prism Switcher */}
-          <div className="relative">
+          <div ref={themeRef} className="relative">
             <button
               type="button"
               onClick={() => setThemeMenuOpen((o) => !o)}
@@ -1482,9 +1790,13 @@ export function AntigravityView({
           2. MAIN OBSIDIAN PRISM SPLIT WORKSPACE (Left Rail + Editorial Stream)
          ===================================================================== */}
       <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Smoked Obsidian Rail */}
+        {/* Left Smoked Obsidian Rail (Collapsible with Obsidian Prism Spring Curve) */}
         <aside
-          className="hidden w-68 shrink-0 flex-col border-r md:flex xl:w-76"
+          className={`prism-sidebar-transition hidden shrink-0 flex-col border-r md:flex ${
+            sidebarCollapsed
+              ? 'w-0 overflow-hidden border-r-0 opacity-0'
+              : 'w-68 opacity-100 xl:w-76'
+          }`}
           style={{
             background: 'var(--prism-sidebar)',
             borderColor: 'var(--prism-border)',
@@ -1766,8 +2078,8 @@ export function AntigravityView({
             </div>
           )}
 
-          {/* Centered Scrollable Message Stream (Obsidian Prism Editorial Measure) */}
-          <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+          {/* Centered Scrollable Message Stream (Obsidian Prism Editorial Measure, Zero Horizontal Overflow) */}
+          <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6">
             {loadingHistory ? (
               <div
                 className="flex h-full items-center justify-center gap-2 text-xs"
@@ -1780,7 +2092,7 @@ export function AntigravityView({
                 正在读取历史会话消息…
               </div>
             ) : turns.length === 0 ? (
-              /* Clean Minimal Obsidian Prism Empty State (No 4 Starter Cards) */
+              /* Clean Minimal Obsidian Prism Empty State */
               <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">
                 <div
                   className="mb-3.5 flex h-11 w-11 items-center justify-center rounded-2xl border"
@@ -1793,46 +2105,64 @@ export function AntigravityView({
                   <Sparkles className="h-5 w-5" />
                 </div>
                 <div className="text-sm font-semibold tracking-tight">
-                  Antigravity ·{' '}
-                  {official?.activeModelMeta?.label || official?.activeModel || '已就绪'}
+                  Antigravity · {activeModelObj?.label || official?.activeModel || '已就绪'}
                 </div>
                 <p
                   className="mt-1.5 text-xs leading-relaxed"
                   style={{ color: 'var(--prism-text-dim)' }}
                 >
-                  点击左侧任意历史会话查看记录并续聊，或在下方直接输入指令开始新对话
+                  选择左侧历史会话回放并续聊，或点击下方指定工作区文件夹后直接输入指令
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setFolderPickerOpen(true)}
+                  className="mt-3.5 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-[11.5px] transition hover:opacity-90"
+                  style={{
+                    borderColor: 'var(--prism-border-strong)',
+                    background: 'var(--prism-surface)',
+                    color: 'var(--prism-text-muted)',
+                  }}
+                >
+                  <FolderOpen className="h-3.5 w-3.5" style={{ color: 'var(--prism-accent)' }} />
+                  <span className="max-w-[320px] truncate">
+                    {workspace || '选择新对话打开的文件夹…'}
+                  </span>
+                </button>
               </div>
             ) : (
-              <div className="mx-auto max-w-[820px] space-y-6">
+              <div className="mx-auto max-w-[820px] min-w-0 space-y-5">
                 {turns.map((turn) => {
                   const isRunning = turn.status === 'running';
                   return (
-                    <div key={turn.id} className="space-y-3">
-                      {/* Smoked Obsidian Faceted User Message Card */}
+                    <div key={turn.id} className="min-w-0 space-y-2.5">
+                      {/* Right-Aligned Compact Smoked Obsidian User Bubble */}
+                      <div className="flex justify-end">
+                        <div
+                          className="max-w-[82%] min-w-0 rounded-2xl rounded-tr-sm border px-4 py-2.5 text-[13.5px] leading-relaxed"
+                          style={{
+                            background: 'var(--prism-bubble-user)',
+                            borderColor: 'var(--prism-border-strong)',
+                          }}
+                        >
+                          <div className="break-words whitespace-pre-wrap">{turn.prompt}</div>
+                        </div>
+                      </div>
+
+                      {/* Assistant Obsidian Prism Faceted Response Card */}
                       <div
-                        className="rounded-2xl border px-4 py-3 text-[13.5px] leading-relaxed"
+                        className="min-w-0 rounded-2xl border p-4 sm:p-5"
                         style={{
-                          background: 'var(--prism-bubble-user)',
-                          borderColor: 'var(--prism-border-strong)',
+                          background: 'var(--prism-surface)',
+                          borderColor: isRunning ? 'var(--prism-accent)' : 'var(--prism-border)',
                         }}
                       >
                         <div
-                          className="mb-1 flex items-center gap-1.5 text-[10.5px] font-medium"
-                          style={{ color: 'var(--prism-text-muted)' }}
+                          className="mb-2.5 flex items-center justify-between gap-2 border-b pb-2 text-[11px]"
+                          style={{ borderColor: 'var(--prism-border)' }}
                         >
-                          <User className="h-3 w-3" />
-                          <span>你</span>
-                        </div>
-                        <div className="whitespace-pre-wrap">{turn.prompt}</div>
-                      </div>
-
-                      {/* Assistant Obsidian Prism Turn (Timeline + Streamed Markdown + Telemetry) */}
-                      <div className="px-1">
-                        <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
-                          <div className="flex items-center gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
                             <span
-                              className="flex h-5 w-5 items-center justify-center rounded-md"
+                              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md"
                               style={{
                                 background: 'var(--prism-accent-soft)',
                                 color: 'var(--prism-accent)',
@@ -1840,8 +2170,20 @@ export function AntigravityView({
                             >
                               <Bot className="h-3 w-3" />
                             </span>
-                            <span className="font-mono font-semibold">{turn.model}</span>
-                            {isRunning && (
+                            <span className="truncate font-mono font-semibold">
+                              {turn.isHistory ? 'Antigravity' : turn.model}
+                            </span>
+                            {turn.isHistory ? (
+                              <span
+                                className="rounded px-1.5 py-0.5 text-[10px]"
+                                style={{
+                                  background: 'var(--prism-surface-2)',
+                                  color: 'var(--prism-text-dim)',
+                                }}
+                              >
+                                历史记录
+                              </span>
+                            ) : isRunning ? (
                               <span
                                 className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px]"
                                 style={{
@@ -1852,10 +2194,10 @@ export function AntigravityView({
                                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
                                 实时输出
                               </span>
-                            )}
+                            ) : null}
                           </div>
                           {!isRunning && turn.response && (
-                            <div className="flex items-center gap-1">
+                            <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => void handleCopyMarkdown(turn)}
@@ -1992,7 +2334,7 @@ export function AntigravityView({
               >
                 <div className="flex flex-wrap items-center gap-1.5">
                   {/* 1. Obsidian Prism Model Picker + Cut-Crystal Effort Slider Popover */}
-                  <div className="relative">
+                  <div ref={modelPickerRef} className="relative">
                     <button
                       type="button"
                       onClick={() => {
@@ -2029,14 +2371,14 @@ export function AntigravityView({
                         </span>
                       )}
                       <ChevronDown
-                        className={`h-3 w-3 transition-transform ${modelPickerOpen ? 'rotate-180' : ''}`}
+                        className={`h-3 w-3 transition-transform duration-200 ${modelPickerOpen ? 'rotate-180' : ''}`}
                         style={{ color: 'var(--prism-text-dim)' }}
                       />
                     </button>
 
                     {modelPickerOpen && (
                       <div
-                        className="absolute bottom-9 left-0 z-50 w-80 rounded-2xl border p-3 shadow-2xl backdrop-blur-xl"
+                        className="prism-popover-enter absolute bottom-9 left-0 z-50 w-80 rounded-2xl border p-3 shadow-2xl backdrop-blur-xl"
                         style={{
                           background: 'var(--prism-surface)',
                           borderColor: 'var(--prism-border-strong)',
@@ -2149,24 +2491,77 @@ export function AntigravityView({
                                   : 100;
                               return (
                                 <>
-                                  <div
-                                    className="relative my-2 h-2 w-full rounded-full"
-                                    style={{ background: 'var(--prism-surface-2)' }}
-                                  >
+                                  {/* Prismatic Track + Glowing Ticks + Spring Optical Knob */}
+                                  <div className="relative my-3 px-2">
                                     <div
-                                      className="h-full rounded-full transition-all duration-200"
-                                      style={{
-                                        width: `${Math.max(10, pct)}%`,
-                                        background: 'var(--prism-effort-track)',
-                                      }}
-                                    />
+                                      className="relative h-2 w-full rounded-full"
+                                      style={{ background: 'var(--prism-surface-2)' }}
+                                    >
+                                      <div
+                                        className="prism-effort-fill h-full rounded-full"
+                                        style={{
+                                          width: `${pct}%`,
+                                          background: 'var(--prism-effort-track)',
+                                        }}
+                                      />
+                                      {/* Tick Marks */}
+                                      {variants.map((v, i) => {
+                                        const tickLeft =
+                                          variants.length > 1
+                                            ? (i / (variants.length - 1)) * 100
+                                            : 50;
+                                        return (
+                                          <button
+                                            key={`tick-${v.id}`}
+                                            type="button"
+                                            onClick={() => {
+                                              void handleSwitchModel(v.id);
+                                              setEffort('');
+                                            }}
+                                            aria-label={v.effort}
+                                            className="absolute top-1/2 h-2.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity hover:scale-125"
+                                            style={{
+                                              left: `${tickLeft}%`,
+                                              background:
+                                                i <= activeIdx
+                                                  ? 'rgba(255,255,255,0.85)'
+                                                  : 'var(--prism-border-strong)',
+                                            }}
+                                          />
+                                        );
+                                      })}
+                                      {/* Spring Optical Knob */}
+                                      <span
+                                        className="prism-effort-knob pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-md"
+                                        style={{
+                                          left: `${pct}%`,
+                                          background: 'var(--prism-surface)',
+                                          borderColor: 'var(--prism-accent)',
+                                          boxShadow:
+                                            '0 0 0 3px var(--prism-accent-soft), 0 2px 6px rgba(0,0,0,0.35)',
+                                        }}
+                                      />
+                                    </div>
                                   </div>
+
+                                  {/* Animated Sliding Pill Segmented Effort Buttons (Never Closes Popover!) */}
                                   <div
-                                    className="grid gap-1"
+                                    className="relative grid rounded-xl p-0.5"
                                     style={{
+                                      background: 'var(--prism-surface-2)',
                                       gridTemplateColumns: `repeat(${variants.length}, minmax(0, 1fr))`,
                                     }}
                                   >
+                                    <span
+                                      aria-hidden="true"
+                                      className="prism-effort-pill pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 rounded-lg"
+                                      style={{
+                                        width: `calc((100% - 4px) / ${variants.length})`,
+                                        transform: `translateX(${activeIdx * 100}%)`,
+                                        background: 'var(--prism-surface)',
+                                        boxShadow: '0 1px 4px rgba(0,0,0,0.16)',
+                                      }}
+                                    />
                                     {variants.map((v) => {
                                       const selected = v.id === activeModelObj?.id;
                                       return (
@@ -2176,13 +2571,9 @@ export function AntigravityView({
                                           onClick={() => {
                                             void handleSwitchModel(v.id);
                                             setEffort('');
-                                            setModelPickerOpen(false);
                                           }}
-                                          className="rounded-lg py-1 text-center font-mono text-[10.5px] font-medium transition"
+                                          className="relative z-10 rounded-lg py-1 text-center font-mono text-[10.5px] font-semibold transition-colors duration-200"
                                           style={{
-                                            background: selected
-                                              ? 'var(--prism-accent-soft)'
-                                              : 'transparent',
                                             color: selected
                                               ? 'var(--prism-accent)'
                                               : 'var(--prism-text-dim)',
@@ -2234,21 +2625,21 @@ export function AntigravityView({
                     </span>
                   </button>
 
-                  {/* 3. Workspace Pill */}
+                  {/* 3. Workspace Folder Picker Pill */}
                   <button
                     type="button"
-                    onClick={() => setShowWorkspaceBar((v) => !v)}
+                    onClick={() => setFolderPickerOpen(true)}
                     className="inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] transition hover:opacity-90"
                     style={{
                       borderColor: 'var(--prism-border)',
                       background: 'var(--prism-canvas)',
                       color: 'var(--prism-text-muted)',
                     }}
-                    title={workspace || '设置工作区目录'}
+                    title={`当前工作区：${workspace || '未设置'}（点击浏览选择文件夹）`}
                   >
                     <FolderOpen className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
-                    <span className="max-w-[115px] truncate font-mono">
-                      {workspace ? workspace.split('/').pop() || workspace : '工作区'}
+                    <span className="max-w-[125px] truncate font-mono">
+                      {workspace ? workspace.split('/').pop() || workspace : '选择文件夹'}
                     </span>
                   </button>
 
@@ -2285,7 +2676,7 @@ export function AntigravityView({
 
                 {/* Right Side (Obsidian Prism Signature: 512K Context Vial + Keycap + Send/Stop) */}
                 <div className="flex items-center gap-2">
-                  <div className="relative">
+                  <div ref={vialRef} className="relative">
                     <ContextVial
                       percent={activeContextInfo.pct}
                       usedTokens={activeContextInfo.used}
@@ -2383,6 +2774,18 @@ export function AntigravityView({
           </div>
         </div>
       </div>
+
+      {/* Folder Picker Modal for New / Existing Conversations */}
+      <FolderPickerModal
+        open={folderPickerOpen}
+        initialPath={workspace}
+        recentWorkspaces={recentWorkspaces}
+        onSelect={(picked) => {
+          setWorkspace(picked);
+          notify(`已切换工作区：${picked}`, 'ok');
+        }}
+        onClose={() => setFolderPickerOpen(false)}
+      />
 
       {/* Compression Result Modal */}
       {compressResult && (

@@ -299,9 +299,12 @@ dialog::backdrop {
 /* Markdown prose typography tailored for Obsidian Prism */
 .prism-prose {
   font-size: 13.5px;
-  line-height: 1.72;
+  line-height: 1.74;
   color: var(--prism-text);
+  overflow-wrap: anywhere;
   word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .prism-prose > :first-child {
@@ -313,7 +316,7 @@ dialog::backdrop {
 }
 
 .prism-prose p {
-  margin: 0.6em 0;
+  margin: 0.55em 0;
 }
 
 .prism-prose h1,
@@ -321,32 +324,32 @@ dialog::backdrop {
 .prism-prose h3,
 .prism-prose h4 {
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.38;
   color: var(--prism-text);
-  margin: 1.1em 0 0.45em;
-  letter-spacing: -0.01em;
+  margin: 1.05em 0 0.45em;
+  letter-spacing: -0.012em;
 }
 
 .prism-prose h1 {
-  font-size: 1.35em;
+  font-size: 1.32em;
   padding-bottom: 0.3em;
   border-bottom: 1px solid var(--prism-border);
 }
 
 .prism-prose h2 {
-  font-size: 1.18em;
+  font-size: 1.16em;
   padding-bottom: 0.22em;
   border-bottom: 1px solid var(--prism-border);
 }
 
 .prism-prose h3 {
-  font-size: 1.05em;
+  font-size: 1.04em;
 }
 
 .prism-prose ul,
 .prism-prose ol {
-  margin: 0.55em 0;
-  padding-left: 1.5em;
+  margin: 0.5em 0;
+  padding-left: 1.45em;
 }
 
 .prism-prose ul {
@@ -358,7 +361,7 @@ dialog::backdrop {
 }
 
 .prism-prose li {
-  margin: 0.25em 0;
+  margin: 0.28em 0;
 }
 
 .prism-prose li > input[type='checkbox'] {
@@ -367,7 +370,7 @@ dialog::backdrop {
 }
 
 .prism-prose blockquote {
-  margin: 0.75em 0;
+  margin: 0.7em 0;
   padding: 0.55em 0.95em;
   border-left: 3px solid var(--prism-accent);
   background: var(--prism-accent-soft);
@@ -381,35 +384,68 @@ dialog::backdrop {
   text-underline-offset: 3px;
 }
 
+/* Obsidian Prism Single-Frame Inline File Chips for file:// links */
+.prism-prose a[href^='file://'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0.08em 0.45em;
+  margin: 0 1px;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+  font-weight: 500;
+  text-decoration: none;
+  background: var(--prism-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--prism-accent) 26%, transparent);
+  color: var(--prism-accent);
+  vertical-align: baseline;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.prism-prose a[href^='file://']:hover {
+  background: color-mix(in srgb, var(--prism-accent) 22%, transparent);
+}
+
 .prism-prose hr {
   border: 0;
   border-top: 1px solid var(--prism-border);
-  margin: 1em 0;
+  margin: 0.95em 0;
 }
 
 .prism-prose code:not(pre code) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.86em;
-  padding: 0.14em 0.42em;
+  font-size: 0.85em;
+  padding: 0.12em 0.4em;
   border-radius: 5px;
   background: var(--prism-surface-2);
   border: 1px solid var(--prism-border);
   color: var(--prism-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.prism-prose pre {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .prism-prose table {
-  width: 100%;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
-  margin: 0.85em 0;
+  margin: 0.8em 0;
   font-size: 12.5px;
-  overflow: hidden;
   border-radius: 10px;
   border: 1px solid var(--prism-border);
 }
 
 .prism-prose th,
 .prism-prose td {
-  padding: 0.52em 0.78em;
+  padding: 0.5em 0.75em;
   border: 1px solid var(--prism-border);
   text-align: left;
 }
@@ -429,4 +465,42 @@ dialog::backdrop {
   height: auto;
   display: block;
   margin: 0 auto;
+}
+
+/* Obsidian Prism Spring Choreography */
+@keyframes prism-popover-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.prism-popover-enter {
+  animation: prism-popover-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.prism-sidebar-transition {
+  transition:
+    width 240ms cubic-bezier(0.22, 1.08, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.prism-effort-knob {
+  transition:
+    left 260ms cubic-bezier(0.34, 1.4, 0.64, 1),
+    transform 150ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.prism-effort-fill {
+  transition: width 260ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.prism-effort-pill {
+  transition:
+    transform 260ms cubic-bezier(0.34, 1.4, 0.64, 1),
+    width 260ms cubic-bezier(0.34, 1.4, 0.64, 1);
 }
