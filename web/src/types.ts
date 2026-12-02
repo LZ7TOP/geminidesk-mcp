@@ -287,6 +287,7 @@ export interface EnvInfo {
   memory: { totalBytes: number; freeBytes: number };
   cpus: number;
   cpuModel: string;
+  cpuUsagePercent?: number;
   loadAvg: number[];
   uptimeSeconds: number;
   process: {

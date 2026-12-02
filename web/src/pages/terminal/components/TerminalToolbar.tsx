@@ -11,6 +11,7 @@ export interface TerminalToolbarProps {
   onTimeoutChange: (v: number) => void;
   shellInput: string;
   onShellChange: (v: string) => void;
+  isWinHost?: boolean;
   isRunning: boolean;
   onExecute: (e: React.FormEvent) => void;
   onStop: () => void;
@@ -26,6 +27,7 @@ export function TerminalToolbar({
   onTimeoutChange,
   shellInput,
   onShellChange,
+  isWinHost,
   isRunning,
   onExecute,
   onStop,
@@ -42,7 +44,11 @@ export function TerminalToolbar({
             type="text"
             value={command}
             onChange={(e) => onCommandChange(e.target.value)}
-            placeholder="输入命令，例如 ls -la 或 npm run build"
+            placeholder={
+              isWinHost
+                ? '输入命令，例如 dir 或 npm run build'
+                : '输入命令，例如 ls -la 或 npm run build'
+            }
             className={`${inputCls} pl-7 font-mono`}
             required
           />
@@ -91,7 +97,7 @@ export function TerminalToolbar({
             type="text"
             value={shellInput}
             onChange={(e) => onShellChange(e.target.value)}
-            placeholder="/bin/zsh"
+            placeholder={isWinHost ? 'powershell.exe' : '/bin/zsh'}
             className={`${inputCls} font-mono`}
           />
         </label>

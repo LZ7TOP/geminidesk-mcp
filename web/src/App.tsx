@@ -153,9 +153,12 @@ export function App() {
       <AuthModal
         open={app.authOpen}
         value={app.authInput}
+        hasAuthToken={Boolean(app.config?.http?.hasAuthToken)}
+        generatingToken={app.generatingToken}
         onChange={app.setAuthInput}
         onClose={() => app.setAuthOpen(false)}
         onSubmit={app.submitAuth}
+        onGenerateToken={() => void app.generateAndApplyToken()}
       />
 
       <CommandPaletteModal

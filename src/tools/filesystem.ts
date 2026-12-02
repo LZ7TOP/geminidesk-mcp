@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { ConfigStore } from '../config.js';
+import { resolveExecutable, type ConfigStore } from '../config.js';
 import { extractCodeOutline } from '../utils/codeOutline.js';
 import { runProcess } from '../utils/exec.js';
 import {
@@ -31,19 +31,20 @@ const DEFAULT_EXCLUDE_DIRS = new Set([
   '.turbo',
 ]);
 
-let cachedRgAvailable: boolean | null = null;
-async function isRipgrepAvailable(): Promise<boolean> {
-  if (cachedRgAvailable !== null) return cachedRgAvailable;
+let cachedRgPath: string | null = null;
+async function resolveRipgrepPath(): Promise<string | null> {
+  if (cachedRgPath !== null) return cachedRgPath || null;
+  const rgBin = resolveExecutable('rg');
   try {
-    const res = await runProcess('rg', ['--version'], {
+    const res = await runProcess(rgBin, ['--version'], {
       timeoutMs: 2000,
       maxOutputBytes: 4096,
     });
-    cachedRgAvailable = res.exitCode === 0;
+    cachedRgPath = res.exitCode === 0 ? rgBin : '';
   } catch {
-    cachedRgAvailable = false;
+    cachedRgPath = '';
   }
-  return cachedRgAvailable;
+  return cachedRgPath || null;
 }
 
 function formatModeOctal(mode: number): string {
@@ -1385,7 +1386,8 @@ export function registerFilesystemTools(
         const extSet = normalizeExtensions(extensions);
 
         // Fast native ripgrep path when available
-        if (await isRipgrepAvailable()) {
+        const rgBin = await resolveRipgrepPath();
+        if (rgBin) {
           const rgArgs = ['--json', '--line-number', '--column'];
           if (!isRegex) rgArgs.push('--fixed-strings');
           if (!caseSensitive) rgArgs.push('--ignore-case');
@@ -1401,7 +1403,7 @@ export function registerFilesystemTools(
           }
           rgArgs.push('--', query, rootDir);
 
-          const rgRes = await runProcess('rg', rgArgs, {
+          const rgRes = await runProcess(rgBin, rgArgs, {
             timeoutMs: 15_000,
             maxOutputBytes: 4 * 1024 * 1024,
           });

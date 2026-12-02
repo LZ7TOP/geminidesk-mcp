@@ -95,6 +95,22 @@ export function LocalLogFilesTab({ config, onCountChange, notify }: LocalLogFile
     }
   };
 
+  const isWinHost =
+    /^[A-Za-z]:/.test(config?.terminal?.defaultCwd || '') ||
+    (config?.terminal?.defaultCwd || '').includes('\\');
+  const quickDirs = isWinHost
+    ? [
+        { label: '默认目录', val: '' },
+        { label: '~/.local-system-mcp/logs', val: '~/.local-system-mcp/logs' },
+        { label: '~/.gemini/antigravity/log', val: '~/.gemini/antigravity/log' },
+      ]
+    : [
+        { label: '默认目录', val: '' },
+        { label: '~/.local-system-mcp/logs', val: '~/.local-system-mcp/logs' },
+        { label: '~/Library/Logs', val: '~/Library/Logs' },
+        { label: '/tmp', val: '/tmp' },
+      ];
+
   return (
     <div className="space-y-4">
       <Card className="p-4 space-y-3">
@@ -106,7 +122,11 @@ export function LocalLogFilesTab({ config, onCountChange, notify }: LocalLogFile
             onKeyDown={(e) => {
               if (e.key === 'Enter') void scanLocalFiles();
             }}
-            placeholder="输入扫描目录（留空默认 ~/.local-system-mcp/logs 与 ~/Library/Logs），回车扫描"
+            placeholder={
+              isWinHost
+                ? '输入扫描目录（留空默认 ~/.local-system-mcp/logs 与系统临时目录），回车扫描'
+                : '输入扫描目录（留空默认 ~/.local-system-mcp/logs 与 ~/Library/Logs），回车扫描'
+            }
             className={`${inputCls} flex-1 font-mono`}
           />
           <button type="button" onClick={() => void scanLocalFiles()} className={btnPrimary}>
@@ -144,12 +164,7 @@ export function LocalLogFilesTab({ config, onCountChange, notify }: LocalLogFile
           </button>
         </div>
         <div className="flex flex-wrap gap-1.5 text-xs">
-          {[
-            { label: '默认目录', val: '' },
-            { label: '~/.local-system-mcp/logs', val: '~/.local-system-mcp/logs' },
-            { label: '~/Library/Logs', val: '~/Library/Logs' },
-            { label: '/tmp', val: '/tmp' },
-          ].map((d) => (
+          {quickDirs.map((d) => (
             <button
               key={d.label}
               type="button"

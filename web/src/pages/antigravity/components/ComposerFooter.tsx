@@ -230,7 +230,9 @@ export function ComposerFooter({
             >
               <FolderOpen className="h-3 w-3" style={{ color: 'var(--prism-accent)' }} />
               <span className="max-w-[125px] truncate font-mono">
-                {workspace ? workspace.split('/').pop() || workspace : '选择文件夹'}
+                {workspace
+                  ? workspace.split(/[\\/]/).filter(Boolean).pop() || workspace
+                  : '选择文件夹'}
               </span>
             </button>
 

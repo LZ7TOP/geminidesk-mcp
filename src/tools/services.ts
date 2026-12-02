@@ -1,3 +1,4 @@
+import os from 'node:os';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ConfigStore } from '../config.js';
@@ -109,9 +110,19 @@ function parseLsofPorts(stdout: string): PortListenerItem[] {
   return items;
 }
 
+const WIN_PS_UTF8_PREFIX =
+  '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; ';
+
+function extractWindowsServiceName(label: string): string {
+  const trimmed = label.trim();
+  const idx = trimmed.indexOf(' (');
+  return (idx > 0 ? trimmed.slice(0, idx) : trimmed).trim();
+}
+
 async function querySystemServices(filter?: string, statusFilter = 'all', limit = 200) {
   if (process.platform === 'win32') {
     const psScript =
+      WIN_PS_UTF8_PREFIX +
       'Get-Service | Select-Object Name,DisplayName,@{Name="Status";Expression={$_.Status.ToString()}} | ConvertTo-Json -Compress';
     const res = await runProcess(
       'powershell.exe',
@@ -201,6 +212,7 @@ async function querySystemServices(filter?: string, statusFilter = 'all', limit 
 async function queryProcesses(filter?: string, sortBy: 'cpu' | 'mem' | 'pid' = 'cpu', limit = 100) {
   if (process.platform === 'win32') {
     const psScript =
+      WIN_PS_UTF8_PREFIX +
       'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize,CommandLine | ConvertTo-Json -Compress';
     const res = await runProcess(
       'powershell.exe',
@@ -218,12 +230,13 @@ async function queryProcesses(filter?: string, sortBy: 'cpu' | 'mem' | 'pid' = '
       WorkingSetSize?: number;
       CommandLine?: string;
     }>;
+    const totalMem = Math.max(1, os.totalmem());
     let items: ProcessItem[] = arr.map((p) => ({
       pid: Number(p.ProcessId ?? 0),
       ppid: Number(p.ParentProcessId ?? 0),
       user: '-',
       cpuPercent: 0,
-      memPercent: Number(((Number(p.WorkingSetSize ?? 0) / (1024 * 1024)) * 0.01).toFixed(2)),
+      memPercent: Number(((Number(p.WorkingSetSize ?? 0) / totalMem) * 100).toFixed(2)),
       state: 'R',
       command: p.CommandLine || p.Name || '',
     }));
@@ -304,7 +317,7 @@ async function queryPorts(listeningOnly = true, filter?: string, limit = 200) {
       const address = cols[1];
       const state = proto === 'TCP' ? (cols[3] ?? '') : '';
       const pid = Number(proto === 'TCP' ? cols[4] : cols[3]);
-      if (listeningOnly && proto === 'TCP' && state !== 'LISTENING') continue;
+      if (listeningOnly && proto === 'TCP' && state !== 'LISTENING' && state !== '侦听') continue;
       if (listeningOnly && proto === 'UDP') continue;
       items.push({
         command: pidMap.get(pid) ?? 'unknown',
@@ -470,8 +483,30 @@ export function registerServiceTools(
       try {
         const config = configStore.get();
         assertFeatureEnabled(config.services.enabled, 'services');
+        if (process.platform === 'win32') {
+          const svcName = extractWindowsServiceName(label);
+          if (!svcName || !/^[a-zA-Z0-9._\-$ ]+$/.test(svcName)) {
+            throw new Error(`Invalid Windows service name "${label}".`);
+          }
+          const safeName = svcName.replace(/'/g, "''");
+          const psScript =
+            WIN_PS_UTF8_PREFIX +
+            `Get-CimInstance Win32_Service -Filter "Name='${safeName}'" | Select-Object Name,DisplayName,State,StartMode,ProcessId,PathName,Description | ConvertTo-Json -Compress`;
+          const res = await runProcess(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-Command', psScript],
+            { timeoutMs: 15_000, maxOutputBytes: 256 * 1024 },
+          );
+          if (res.exitCode !== 0 || !res.stdout.trim()) {
+            throw new Error(res.stderr.trim() || `Unable to inspect Windows service "${svcName}"`);
+          }
+          return formatJsonResult({
+            target: svcName,
+            detail: JSON.parse(res.stdout.trim()),
+          });
+        }
         if (process.platform !== 'darwin') {
-          throw new Error('services_inspect_launchd is only supported on macOS.');
+          throw new Error('services_inspect_launchd is only supported on macOS and Windows.');
         }
 
         const uid = typeof process.getuid === 'function' ? process.getuid() : 501;
@@ -747,8 +782,42 @@ export function registerServiceTools(
         const config = configStore.get();
         assertFeatureEnabled(config.services.enabled, 'services');
         assertFeatureEnabled(config.services.manage, 'services.manage');
+        if (process.platform === 'win32') {
+          const svcName = extractWindowsServiceName(label);
+          if (!svcName || !/^[a-zA-Z0-9._\-$ ]+$/.test(svcName)) {
+            throw new Error(`Invalid Windows service name "${label}".`);
+          }
+          const safeName = svcName.replace(/'/g, "''");
+          const psCmd =
+            action === 'kickstart'
+              ? `Restart-Service -Name '${safeName}' -Force -ErrorAction Stop`
+              : action === 'enable'
+                ? `Start-Service -Name '${safeName}' -ErrorAction Stop`
+                : `Stop-Service -Name '${safeName}' -Force -ErrorAction Stop`;
+          const res = await runProcess(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-Command', WIN_PS_UTF8_PREFIX + psCmd],
+            { timeoutMs: 25_000, maxOutputBytes: 256 * 1024 },
+          );
+          if (res.exitCode !== 0) {
+            const errMsg =
+              res.stderr.trim() || res.stdout.trim() || `PowerShell exited with ${res.exitCode}`;
+            if (/access.*denied|拒绝访问|privilege|permission/i.test(errMsg)) {
+              throw new Error(
+                `权限不足（需要以管理员身份运行服务才能控制系统服务 "${svcName}"）：${errMsg}`,
+              );
+            }
+            throw new Error(errMsg);
+          }
+          return formatJsonResult({
+            success: true,
+            target: svcName,
+            action,
+            stdout: res.stdout.trim(),
+          });
+        }
         if (process.platform !== 'darwin') {
-          throw new Error('services_control_launchd is only supported on macOS.');
+          throw new Error('services_control_launchd is only supported on macOS and Windows.');
         }
         if (!/^[a-zA-Z0-9._-]+$/.test(label)) {
           throw new Error(`Invalid launchd label "${label}".`);

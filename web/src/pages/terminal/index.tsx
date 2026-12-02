@@ -32,6 +32,7 @@ export function TerminalPage({ config, notify }: TerminalPageProps) {
           onTimeoutChange={term.setTimeoutMs}
           shellInput={term.shellInput}
           onShellChange={term.setShellInput}
+          isWinHost={isWinHost}
           isRunning={term.isRunning}
           onExecute={(e) => void term.handleExecute(e)}
           onStop={() => void term.handleStop()}

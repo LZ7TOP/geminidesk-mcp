@@ -26,7 +26,7 @@ export function useOfficialQuota({
 
   const loadOfficial = useCallback(
     async (mode: 'cached' | 'background' | 'force') => {
-      if (mode === 'force') setRefreshingOfficial(true);
+      if (mode === 'force' || mode === 'background') setRefreshingOfficial(true);
       try {
         const query = mode === 'cached' ? '?cached=1' : mode === 'force' ? '?refresh=1' : '';
         const snap = await apiFetch<{ ok: true } & OfficialSnapshot>(
@@ -42,7 +42,7 @@ export function useOfficialQuota({
       } catch (err) {
         if (mode === 'force') notify((err as Error).message, 'err');
       } finally {
-        if (mode === 'force') setRefreshingOfficial(false);
+        if (mode === 'force' || mode === 'background') setRefreshingOfficial(false);
       }
     },
     [notify, onDefaultWorkspace],
@@ -54,7 +54,12 @@ export function useOfficialQuota({
       setSwitchingModel(true);
       try {
         await callTool('antigravity_switch_model', { model: modelId, saveToFile: true });
-        setOfficial((prev) => (prev ? { ...prev, activeModel: modelId } : prev));
+        setOfficial((prev) => {
+          if (!prev) return prev;
+          const nextMeta =
+            prev.models?.models?.find((m) => m.id === modelId) ?? prev.activeModelMeta;
+          return { ...prev, activeModel: modelId, activeModelMeta: nextMeta };
+        });
         const freshCfg = await apiFetch<{ ok: true; config: SanitizedConfig }>('/api/config').catch(
           () => null,
         );

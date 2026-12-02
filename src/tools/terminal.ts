@@ -42,6 +42,26 @@ async function getAvailableMemoryBytes(): Promise<number> {
   return fallback;
 }
 
+async function sampleCpuUsagePercent(): Promise<number> {
+  const snapshot = () => {
+    const cpus = os.cpus();
+    let idle = 0;
+    let total = 0;
+    for (const c of cpus) {
+      idle += c.times.idle;
+      total += c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq;
+    }
+    return { idle, total };
+  };
+  const a = snapshot();
+  await new Promise((r) => setTimeout(r, 100));
+  const b = snapshot();
+  const totalDiff = b.total - a.total;
+  const idleDiff = b.idle - a.idle;
+  if (totalDiff <= 0) return 0;
+  return Number(Math.max(0, Math.min(100, ((totalDiff - idleDiff) / totalDiff) * 100)).toFixed(1));
+}
+
 export function registerTerminalTools(
   server: McpServer,
   registry: ToolRegistry,
@@ -117,7 +137,10 @@ export function registerTerminalTools(
         assertFeatureEnabled(config.terminal.enabled, 'terminal');
         const user = os.userInfo();
         const cpus = os.cpus();
-        const freeBytes = await getAvailableMemoryBytes();
+        const [freeBytes, cpuUsagePercent] = await Promise.all([
+          getAvailableMemoryBytes(),
+          sampleCpuUsagePercent(),
+        ]);
         return formatJsonResult({
           platform: process.platform,
           release: os.release(),
@@ -136,14 +159,15 @@ export function registerTerminalTools(
           },
           cpus: cpus.length,
           cpuModel: cpus[0]?.model ?? 'unknown',
+          cpuUsagePercent,
           loadAvg: os.loadavg(),
           uptimeSeconds: os.uptime(),
           process: {
             pid: process.pid,
             nodeVersion: process.version,
             cwd: process.cwd(),
-            shellEnv: process.env.SHELL ?? null,
-            pathEnv: process.env.PATH ?? null,
+            shellEnv: process.env.SHELL ?? process.env.ComSpec ?? null,
+            pathEnv: process.env.PATH ?? process.env.Path ?? null,
           },
           policy: configStore.getSanitized(),
         });

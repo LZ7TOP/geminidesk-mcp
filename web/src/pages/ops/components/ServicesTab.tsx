@@ -53,13 +53,9 @@ export function ServicesTab({ config, onServicesCountChange, notify }: ServicesT
   }, [loadServices]);
 
   const handleControlService = async (label: string, action: LaunchdAction) => {
-    const verb = LAUNCHD_ACTION_LABEL[action];
-    if (
-      !confirmDangerous(
-        config?.ui.requireConfirm,
-        `确认${verb} launchd 服务「${label}」（${action}）？`,
-      )
-    ) {
+    const verb =
+      action === 'kickstart' ? '重启' : action === 'enable' ? '启动 / 启用' : '停止 / 禁用';
+    if (!confirmDangerous(config?.ui.requireConfirm, `确认${verb}系统服务「${label}」？`)) {
       return;
     }
     try {
@@ -153,24 +149,28 @@ export function ServicesTab({ config, onServicesCountChange, notify }: ServicesT
                         </Badge>
                       </td>
                       <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                        {(['kickstart', 'enable', 'disable'] as LaunchdAction[]).map((action) => (
-                          <button
-                            key={action}
-                            type="button"
-                            onClick={() => void handleControlService(s.label, action)}
-                            title={`${LAUNCHD_ACTION_LABEL[action]} (${action})`}
-                            aria-label={`${LAUNCHD_ACTION_LABEL[action]} ${s.label}`}
-                            className={btnGhost}
-                          >
-                            {action === 'kickstart' ? (
-                              <RotateCw className="h-3.5 w-3.5 text-indigo-500" />
-                            ) : action === 'enable' ? (
-                              <Power className="h-3.5 w-3.5 text-emerald-500" />
-                            ) : (
-                              <Square className="h-3.5 w-3.5 text-rose-500" />
-                            )}
-                          </button>
-                        ))}
+                        {(['kickstart', 'enable', 'disable'] as LaunchdAction[]).map((action) => {
+                          const actionTitle =
+                            action === 'kickstart' ? '重启' : action === 'enable' ? '启动' : '停止';
+                          return (
+                            <button
+                              key={action}
+                              type="button"
+                              onClick={() => void handleControlService(s.label, action)}
+                              title={`${actionTitle} (${LAUNCHD_ACTION_LABEL[action]})`}
+                              aria-label={`${actionTitle} ${s.label}`}
+                              className={btnGhost}
+                            >
+                              {action === 'kickstart' ? (
+                                <RotateCw className="h-3.5 w-3.5 text-indigo-500" />
+                              ) : action === 'enable' ? (
+                                <Power className="h-3.5 w-3.5 text-emerald-500" />
+                              ) : (
+                                <Square className="h-3.5 w-3.5 text-rose-500" />
+                              )}
+                            </button>
+                          );
+                        })}
                       </td>
                     </tr>
                   );

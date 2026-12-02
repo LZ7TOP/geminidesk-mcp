@@ -24,7 +24,13 @@ export function MetricsGrid({
   const memUsed = Math.max(0, memTotal - memFree);
   const memPct = memTotal > 0 ? Math.round((memUsed / memTotal) * 100) : 0;
   const cpuLoad = envInfo?.loadAvg?.[0] ?? 0;
-  const cpuPct = envInfo?.cpus ? Math.min(100, Math.round((cpuLoad / envInfo.cpus) * 100)) : 0;
+  const cpuPct =
+    typeof envInfo?.cpuUsagePercent === 'number'
+      ? Math.min(100, Math.round(envInfo.cpuUsagePercent))
+      : envInfo?.cpus
+        ? Math.min(100, Math.round((cpuLoad / envInfo.cpus) * 100))
+        : 0;
+  const isWinPlatform = envInfo?.platform === 'win32';
   const diskPct = diskInfo?.usedPercent ?? 0;
 
   return (
@@ -48,7 +54,7 @@ export function MetricsGrid({
         </div>
         <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">
           {envInfo
-            ? `${envInfo.cpus} 核心 · Load ${cpuLoad.toFixed(2)} · 运行 ${formatUptime(envInfo.uptimeSeconds)}`
+            ? `${envInfo.cpus} 核心 · ${isWinPlatform ? `CPU ${cpuPct}%` : `Load ${cpuLoad.toFixed(2)}`} · 运行 ${formatUptime(envInfo.uptimeSeconds)}`
             : '-'}
         </div>
       </Card>

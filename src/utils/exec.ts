@@ -54,6 +54,12 @@ function resolveShellInvocation(
   return { file: shellBin, args: ['-lc', command] };
 }
 
+function quoteCmdArg(arg: string): string {
+  if (!arg.length) return '""';
+  if (!/[\s"&|<>^()%!]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '\\"')}"`;
+}
+
 function spawnCommandInternal(
   file: string,
   args: string[],
@@ -66,6 +72,13 @@ function spawnCommandInternal(
   const runId = streamOptions?.runId ?? randomUUID();
   let childRef: ReturnType<typeof spawn> | null = null;
   let settled = false;
+
+  const isWinBatch =
+    process.platform === 'win32' && !options.shell && /\.(cmd|bat)$/i.test(file.trim());
+  const spawnFile = isWinBatch ? process.env.ComSpec || 'cmd.exe' : file;
+  const spawnArgs = isWinBatch
+    ? ['/d', '/s', '/c', [quoteCmdArg(file), ...args.map(quoteCmdArg)].join(' ')]
+    : args;
 
   const terminateChild = () => {
     if (!childRef || settled) return false;
@@ -90,12 +103,13 @@ function spawnCommandInternal(
 
   const promise = new Promise<ExecCommandResult>((resolve, reject) => {
     const startedAt = Date.now();
-    const child = spawn(file, args, {
+    const child = spawn(spawnFile, spawnArgs, {
       cwd: options.cwd,
       shell: options.shell ?? false,
       env: options.env ? { ...process.env, ...options.env } : process.env,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      ...(isWinBatch ? { windowsVerbatimArguments: true } : {}),
     });
     childRef = child;
 

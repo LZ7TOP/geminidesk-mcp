@@ -2,17 +2,30 @@ const TOKEN_STORAGE_KEY = 'mcp_auth_token';
 
 export function getStoredToken(): string {
   try {
-    return sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
-  } catch {
+    const local = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (local) return local;
+    const legacy = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (legacy) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, legacy);
+      return legacy;
+    }
     return '';
+  } catch {
+    try {
+      return sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
   }
 }
 
 export function setStoredToken(token: string): void {
   try {
     if (token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
       sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
     } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
       sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     }
   } catch {
@@ -24,6 +37,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number = 400,
+    public readonly data?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -55,7 +69,11 @@ export async function apiFetch<T = Record<string, unknown>>(
 
   const data = (await res.json()) as { ok?: boolean; error?: string } & T;
   if (!res.ok || data.ok === false) {
-    throw new ApiError(data.error || `请求失败 (${res.status})`, res.status);
+    throw new ApiError(
+      data.error || `请求失败 (${res.status})`,
+      res.status,
+      data as Record<string, unknown>,
+    );
   }
   return data;
 }

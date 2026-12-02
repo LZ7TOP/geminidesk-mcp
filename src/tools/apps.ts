@@ -12,6 +12,7 @@ import {
   resolveAuthorizedPath,
 } from '../utils/security.js';
 import type { ToolRegistry } from '../utils/toolRegistry.js';
+import { resolveAgyExecutable } from './antigravity.js';
 
 const CLI_PROBES: Array<{
   name: string;
@@ -27,7 +28,9 @@ const CLI_PROBES: Array<{
   { name: 'mysqldump', versionArgs: ['--version'], fallbacks: ['/usr/local/mysql/bin/mysqldump'] },
   { name: 'redis-cli', versionArgs: ['--version'], fallbacks: ['/opt/homebrew/bin/redis-cli'] },
   { name: 'docker', versionArgs: ['--version'], fallbacks: ['/usr/local/bin/docker'] },
-  { name: 'brew', versionArgs: ['--version'], fallbacks: ['/opt/homebrew/bin/brew'] },
+  ...(process.platform === 'win32'
+    ? []
+    : [{ name: 'brew', versionArgs: ['--version'], fallbacks: ['/opt/homebrew/bin/brew'] }]),
   { name: 'node', versionArgs: ['-v'] },
   { name: 'npm', versionArgs: ['-v'] },
   { name: process.platform === 'win32' ? 'python' : 'python3', versionArgs: ['--version'] },
@@ -36,6 +39,7 @@ const CLI_PROBES: Array<{
   { name: 'pm2', versionArgs: ['-v'] },
   { name: 'rg', versionArgs: ['--version'] },
   { name: 'cloudflared', versionArgs: ['--version'] },
+  { name: 'agy', versionArgs: ['--version'] },
   ...(process.platform === 'win32'
     ? [
         { name: 'winget', versionArgs: ['--version'] },
@@ -73,7 +77,10 @@ export function registerAppTools(
 
         const tools = await Promise.all(
           CLI_PROBES.map(async (probe) => {
-            const resolved = resolveExecutable(probe.name, probe.fallbacks ?? []);
+            const resolved =
+              probe.name === 'agy'
+                ? resolveAgyExecutable('agy')
+                : resolveExecutable(probe.name, probe.fallbacks ?? []);
             try {
               const res = await runProcess(resolved, probe.versionArgs, {
                 timeoutMs: 3000,

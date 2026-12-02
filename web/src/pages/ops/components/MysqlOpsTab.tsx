@@ -49,7 +49,7 @@ export function MysqlOpsTab({ config, notify }: MysqlOpsTabProps) {
     }
     try {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const outputPath = `/tmp/${mysqlDb.trim()}-${stamp}.sql`;
+      const outputPath = `~/.local-system-mcp/backups/${mysqlDb.trim()}-${stamp}.sql`;
       const res = await callTool<Record<string, unknown>>('mysql_backup', {
         profile: mysqlProfile || undefined,
         database: mysqlDb.trim(),

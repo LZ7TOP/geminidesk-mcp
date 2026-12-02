@@ -20,7 +20,7 @@ export interface ServerBundle {
 export function createMcpServerBundle(configStore: ConfigStore, audit: AuditLogger): ServerBundle {
   const server = new McpServer({
     name: 'geminidesk-mcp',
-    version: '1.2.0',
+    version: '1.3.0',
   });
   const registry = new ToolRegistry(audit);
 

@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Cloud, KeyRound, Power, PowerOff, Save } from 'lucide-react';
+import {
+  Check,
+  Cloud,
+  Copy,
+  Download,
+  KeyRound,
+  Loader2,
+  Power,
+  PowerOff,
+  Save,
+  Sparkles,
+} from 'lucide-react';
 import { apiFetch, getStoredToken, setStoredToken } from '../../../lib/api';
 import type { CloudGeminiInfo, DaemonStatus, SanitizedConfig, TunnelStatus } from '../../../types';
 import {
@@ -48,6 +59,8 @@ export function CloudTunnelTab({
   const [autoTunnel, setAutoTunnel] = useState(Boolean(config?.tunnel?.autoStartQuickTunnel));
   const [allowQueryToken, setAllowQueryToken] = useState(config?.http?.allowQueryToken !== false);
   const [tokenInput, setTokenInput] = useState(getStoredToken());
+  const [copiedToken, setCopiedToken] = useState(false);
+  const [installingCloudflared, setInstallingCloudflared] = useState(false);
 
   const loadCloudAndExport = useCallback(async () => {
     try {
@@ -79,11 +92,41 @@ export function CloudTunnelTab({
     setKeepAliveOnRestart(config.tunnel.keepAliveOnRestart !== false);
     setAutoTunnel(Boolean(config.tunnel.autoStartQuickTunnel));
     setAllowQueryToken(config.http.allowQueryToken !== false);
+    const stored = getStoredToken();
+    if (stored) setTokenInput(stored);
   }, [config]);
 
   useEffect(() => {
     void loadCloudAndExport();
   }, [loadCloudAndExport, quickBusy]);
+
+  const handleCopyToken = async () => {
+    if (!tokenInput.trim()) return;
+    try {
+      await navigator.clipboard.writeText(tokenInput.trim());
+      setCopiedToken(true);
+      setTimeout(() => setCopiedToken(false), 1800);
+      notify('已复制 Bearer Token', 'ok');
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleInstallCloudflared = async () => {
+    setInstallingCloudflared(true);
+    try {
+      const res = await apiFetch<{ ok: true; output: string; tunnel: TunnelStatus }>(
+        '/api/tunnel/install-cloudflared',
+        { method: 'POST', body: '{}' },
+      );
+      setTunnel(res.tunnel);
+      notify('cloudflared 安装成功，可立即启动公网隧道', 'ok');
+    } catch (err) {
+      notify((err as Error).message, 'err');
+    } finally {
+      setInstallingCloudflared(false);
+    }
+  };
 
   const handleGenerateToken = async () => {
     try {
@@ -141,8 +184,12 @@ export function CloudTunnelTab({
             <Badge tone={tunnel?.running && tunnel.publicUrl ? 'ok' : 'neutral'}>
               {tunnel?.running ? (tunnel.publicUrl ? '公网在线' : '连接中...') : '未启动'}
             </Badge>
-            <Badge tone={daemon?.running ? 'ok' : 'warn'}>
-              {daemon?.running ? `launchd 运行中 (${daemon.pid})` : '守护进程未运行'}
+            <Badge tone={daemon?.running ? 'ok' : daemon && !daemon.supported ? 'info' : 'warn'}>
+              {daemon?.running
+                ? `launchd 运行中 (${daemon.pid})`
+                : daemon && !daemon.supported
+                  ? '本机服务运行中'
+                  : '守护进程未运行'}
             </Badge>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -153,6 +200,21 @@ export function CloudTunnelTab({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {tunnel && !tunnel.cloudflaredInstalled && (
+            <button
+              type="button"
+              disabled={installingCloudflared}
+              onClick={() => void handleInstallCloudflared()}
+              className={btnSecondary}
+            >
+              {installingCloudflared ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5 text-indigo-500" />
+              )}
+              <span>{installingCloudflared ? '正在安装...' : '一键安装 cloudflared'}</span>
+            </button>
+          )}
           <button
             type="button"
             disabled={quickBusy !== null}
@@ -185,15 +247,29 @@ export function CloudTunnelTab({
               type="text"
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
-              placeholder="Bearer Token（建议生成随机密钥）"
+              placeholder="Bearer Token（建议点击右侧一键生成）"
               className={`${inputCls} font-mono`}
             />
             <button
               type="button"
-              onClick={() => void handleGenerateToken()}
-              className={btnSecondary}
+              disabled={!tokenInput.trim()}
+              onClick={() => void handleCopyToken()}
+              title="复制 Token"
+              className={`${btnSecondary} shrink-0 px-2.5`}
             >
-              随机生成
+              {copiedToken ? (
+                <Check className="h-3.5 w-3.5 text-emerald-500" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleGenerateToken()}
+              className={`${btnSecondary} shrink-0`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+              <span>一键生成</span>
             </button>
           </div>
 

@@ -217,7 +217,9 @@ export function ConversationSidebar({
                           </span>
                         )}
                         <span className="truncate">
-                          {c.workspace ? c.workspace.split('/').pop() : '默认'}
+                          {c.workspace
+                            ? c.workspace.split(/[\\/]/).filter(Boolean).pop() || c.workspace
+                            : '默认'}
                         </span>
                         <span className="shrink-0 opacity-75">· {c.stepCount}步</span>
                       </span>

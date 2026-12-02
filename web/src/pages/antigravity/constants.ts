@@ -3,7 +3,7 @@ import type { PrismThemeKey } from './types';
 export const PRISM_THEME_STORAGE_KEY = 'geminidesk_prism_theme';
 export const PRISM_SIDEBAR_STORAGE_KEY = 'geminidesk_prism_sidebar_collapsed';
 
-export const EFFORT_ORDER = ['Low', 'Medium', 'High', 'XHigh', 'Max'];
+export const EFFORT_ORDER = ['Low', 'Medium', 'High', 'XHigh', 'Max', 'Argon', 'Carbon', 'Neon'];
 
 export const PRISM_THEMES: Array<{
   key: PrismThemeKey;

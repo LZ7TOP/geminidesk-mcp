@@ -35,6 +35,9 @@ export function ModelEffortPopover({
     variants.findIndex((v) => v.id === activeModelObj?.id),
   );
   const pct = variants.length > 1 ? (activeIdx / (variants.length - 1)) * 100 : 100;
+  const isStandardEffort = variants.some((v) =>
+    ['low', 'medium', 'high', 'xhigh', 'max'].includes(v.effort.toLowerCase()),
+  );
 
   return (
     <div ref={containerRef} className="relative">
@@ -94,7 +97,7 @@ export function ModelEffortPopover({
             </button>
           </div>
 
-          <div className="space-y-1">
+          <div className="max-h-60 space-y-1 overflow-y-auto pr-0.5">
             {modelFamilies.map((fam) => {
               const isCurrentFamily = activeFamilyGroup?.family === fam.family;
               const targetVariant =
@@ -157,7 +160,7 @@ export function ModelEffortPopover({
             >
               <div className="mb-2 flex items-center justify-between text-[11px]">
                 <span style={{ color: 'var(--prism-text-muted)' }}>
-                  推理深度 (Reasoning Effort)
+                  {isStandardEffort ? '推理深度 (Reasoning Effort)' : '模型变体 / 模式'}
                 </span>
                 <span className="font-mono font-semibold" style={{ color: 'var(--prism-accent)' }}>
                   {activeModelObj?.effort || 'High'}

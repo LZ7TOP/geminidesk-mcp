@@ -247,19 +247,47 @@ export const DEFAULT_APP_PRESETS: AppShortcutPreset[] = [
   },
 ];
 
+/**
+ * Checks whether a file exists on disk, including Windows App Execution Aliases
+ * (reparse points in %LOCALAPPDATA%\Microsoft\WindowsApps where fs.existsSync returns false).
+ */
+export function fileExistsSync(filePath: string): boolean {
+  if (fs.existsSync(filePath)) return true;
+  if (process.platform === 'win32') {
+    try {
+      fs.accessSync(filePath);
+      return true;
+    } catch {
+      try {
+        fs.lstatSync(filePath);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
 export function resolveExecutable(name: string, fallbackCandidates: string[] = []): string {
   const isWin = process.platform === 'win32';
+  const localAppData = process.env.LOCALAPPDATA;
+  const appData = process.env.APPDATA;
+  const programFiles = process.env.ProgramFiles;
+  const programFilesX86 = process.env['ProgramFiles(x86)'];
   const extraDirs = isWin
     ? [
-        process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'Git', 'cmd') : '',
-        process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'cloudflared') : '',
-        process.env['ProgramFiles(x86)']
-          ? path.join(process.env['ProgramFiles(x86)'], 'cloudflared')
-          : '',
-        process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'nodejs') : '',
-        process.env.LOCALAPPDATA
-          ? path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links')
-          : '',
+        localAppData ? path.join(localAppData, 'Microsoft', 'WindowsApps') : '',
+        localAppData ? path.join(localAppData, 'Microsoft', 'WinGet', 'Links') : '',
+        localAppData ? path.join(localAppData, 'agy', 'bin') : '',
+        localAppData ? path.join(localAppData, 'ngrok') : '',
+        appData ? path.join(appData, 'npm') : '',
+        programFiles ? path.join(programFiles, 'Git', 'cmd') : '',
+        programFiles ? path.join(programFiles, 'cloudflared') : '',
+        programFilesX86 ? path.join(programFilesX86, 'cloudflared') : '',
+        programFiles ? path.join(programFiles, 'Tailscale') : '',
+        programFiles ? path.join(programFiles, 'nodejs') : '',
+        programFiles ? path.join(programFiles, 'Docker', 'Docker', 'resources', 'bin') : '',
       ].filter(Boolean)
     : ['/opt/homebrew/bin', '/usr/local/bin', '/usr/local/mysql/bin', '/usr/bin', '/bin'];
 
@@ -268,26 +296,40 @@ export function resolveExecutable(name: string, fallbackCandidates: string[] = [
   const searchDirs = Array.from(new Set([...pathDirs, ...extraDirs]));
 
   const hasExt = isWin && /\.[a-z0-9]+$/i.test(name);
-  const winExts = isWin
-    ? hasExt
-      ? ['']
-      : (process.env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM')
-          .split(';')
-          .map((e) => e.trim().toLowerCase())
-          .filter(Boolean)
-    : [''];
+  const winExts = isWin ? (hasExt ? [''] : ['.exe', '.cmd', '.bat', '.com']) : [''];
 
   for (const dir of searchDirs) {
     for (const ext of winExts) {
       const candidate = path.join(dir, `${name}${ext}`);
-      if (fs.existsSync(candidate)) {
+      if (fileExistsSync(candidate)) {
         return candidate;
       }
     }
   }
   for (const candidate of fallbackCandidates) {
-    if (fs.existsSync(candidate)) {
+    if (fileExistsSync(candidate)) {
       return candidate;
+    }
+  }
+  if (isWin && localAppData && !hasExt) {
+    const winGetPkgs = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages');
+    try {
+      for (const pkgDir of fs.readdirSync(winGetPkgs)) {
+        const pkgPath = path.join(winGetPkgs, pkgDir);
+        const direct = path.join(pkgPath, `${name}.exe`);
+        if (fileExistsSync(direct)) return direct;
+        try {
+          for (const sub of fs.readdirSync(pkgPath, { withFileTypes: true })) {
+            if (!sub.isDirectory()) continue;
+            const nested = path.join(pkgPath, sub.name, `${name}.exe`);
+            if (fileExistsSync(nested)) return nested;
+          }
+        } catch {
+          // ignore unreadable subdirectory
+        }
+      }
+    } catch {
+      // ignore missing WinGet Packages dir
     }
   }
   return name;
@@ -726,7 +768,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
         process.env.MCP_ANTIGRAVITY_MODEL ??
         (typeof fileAntigravity.activeModel === 'string' && fileAntigravity.activeModel.trim()
           ? fileAntigravity.activeModel.trim()
-          : 'gemini-3.1-pro-high'),
+          : 'gemini-4-neon-high'),
       dailyTokenLimit: parseNumberEnv(
         process.env.MCP_ANTIGRAVITY_DAILY_TOKEN_LIMIT,
         typeof fileAntigravity.dailyTokenLimit === 'number'

@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveExecutable } from '../config.js';
+import { fileExistsSync, resolveExecutable } from '../config.js';
 import { runProcess } from './exec.js';
 
 export type TunnelMode = 'quick' | 'token' | 'ngrok' | 'tailscale';
@@ -157,21 +157,43 @@ export class TunnelManager {
     }
   }
 
+  private findWinGetPackageExe(packagePrefix: string, exeName: string): string[] {
+    if (process.platform !== 'win32' || !process.env.LOCALAPPDATA) return [];
+    const packagesDir = path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Packages');
+    const results: string[] = [];
+    try {
+      for (const dir of fs.readdirSync(packagesDir)) {
+        if (!dir.startsWith(packagePrefix)) continue;
+        const direct = path.join(packagesDir, dir, exeName);
+        if (fileExistsSync(direct)) results.push(direct);
+      }
+    } catch {
+      // ignore missing WinGet Packages dir
+    }
+    return results;
+  }
+
   getToolPaths() {
     const isWin = process.platform === 'win32';
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
     const cf = resolveExecutable(
       'cloudflared',
       isWin
         ? [
+            path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'cloudflared.exe'),
             'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
             'C:\\Program Files\\cloudflared\\cloudflared.exe',
+            ...this.findWinGetPackageExe('Cloudflare.cloudflared', 'cloudflared.exe'),
           ]
         : ['/opt/homebrew/bin/cloudflared', '/usr/local/bin/cloudflared'],
     );
     const ngrok = resolveExecutable(
       'ngrok',
       isWin
-        ? [path.join(os.homedir(), 'AppData', 'Local', 'ngrok', 'ngrok.exe')]
+        ? [
+            path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'ngrok.exe'),
+            path.join(localAppData, 'ngrok', 'ngrok.exe'),
+          ]
         : ['/opt/homebrew/bin/ngrok', '/usr/local/bin/ngrok'],
     );
     const tailscale = resolveExecutable(
@@ -309,19 +331,24 @@ export class TunnelManager {
           '--id',
           'Cloudflare.cloudflared',
           '-e',
+          '--silent',
+          '--disable-interactivity',
           '--accept-source-agreements',
           '--accept-package-agreements',
         ],
         { timeoutMs: 180_000, maxOutputBytes: 512 * 1024 },
       );
-      if (res.exitCode !== 0) {
+      const installedNow = Boolean(this.getToolPaths().cloudflaredPath);
+      if (res.exitCode !== 0 && !installedNow) {
         throw new Error(
           res.stderr.trim() || res.stdout.trim() || `winget install failed (${res.exitCode})`,
         );
       }
       return {
         ok: true,
-        output: [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join('\n'),
+        output:
+          [res.stdout.trim(), res.stderr.trim()].filter(Boolean).join('\n') ||
+          'cloudflared is installed.',
       };
     }
 
@@ -703,20 +730,33 @@ export class TunnelManager {
 
     if (this.detachedPid && isPidAlive(this.detachedPid)) {
       const pid = this.detachedPid;
-      try {
-        process.kill(pid, 'SIGTERM');
-      } catch {
-        // ignore
-      }
-      const deadline = Date.now() + 2000;
-      while (Date.now() < deadline && isPidAlive(pid)) {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      if (isPidAlive(pid)) {
+      if (process.platform === 'win32') {
+        await runProcess('taskkill', ['/PID', String(pid), '/T', '/F'], {
+          timeoutMs: 5000,
+          maxOutputBytes: 16 * 1024,
+        }).catch(() => {
+          try {
+            process.kill(pid);
+          } catch {
+            // ignore
+          }
+        });
+      } else {
         try {
-          process.kill(pid, 'SIGKILL');
+          process.kill(pid, 'SIGTERM');
         } catch {
           // ignore
+        }
+        const deadline = Date.now() + 2000;
+        while (Date.now() < deadline && isPidAlive(pid)) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        if (isPidAlive(pid)) {
+          try {
+            process.kill(pid, 'SIGKILL');
+          } catch {
+            // ignore
+          }
         }
       }
       this.detachedPid = null;
@@ -725,17 +765,26 @@ export class TunnelManager {
     if (this.child) {
       const proc = this.child;
       this.child = null;
-      proc.kill('SIGTERM');
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(() => {
-          proc.kill('SIGKILL');
-          resolve();
-        }, 2000);
-        proc.once('exit', () => {
-          clearTimeout(timer);
-          resolve();
+      if (process.platform === 'win32' && proc.pid) {
+        await runProcess('taskkill', ['/PID', String(proc.pid), '/T', '/F'], {
+          timeoutMs: 5000,
+          maxOutputBytes: 16 * 1024,
+        }).catch(() => {
+          proc.kill();
         });
-      });
+      } else {
+        proc.kill('SIGTERM');
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            proc.kill('SIGKILL');
+            resolve();
+          }, 2000);
+          proc.once('exit', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      }
     }
 
     this.clearState();

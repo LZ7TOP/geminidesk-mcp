@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ApiError,
   apiFetch,
   callTool,
   getStoredToken,
@@ -24,6 +25,7 @@ export function useAppBootstrap(notify: (message: string, tone?: ToastItem['tone
   const [lastQuickSteps, setLastQuickSteps] = useState<QuickStartStep[]>([]);
   const [authOpen, setAuthOpen] = useState(false);
   const [authInput, setAuthInput] = useState(getStoredToken());
+  const [generatingToken, setGeneratingToken] = useState(false);
   const [sseEpoch, setSseEpoch] = useState(0);
 
   useEffect(() => {
@@ -76,6 +78,18 @@ export function useAppBootstrap(notify: (message: string, tone?: ToastItem['tone
         'ok',
       );
     } catch (err) {
+      if (err instanceof ApiError && err.data) {
+        if (typeof err.data.generatedToken === 'string' && err.data.generatedToken) {
+          setStoredToken(err.data.generatedToken);
+          setAuthInput(err.data.generatedToken);
+        }
+        if (err.data.config) {
+          setConfig(err.data.config as SanitizedConfig);
+        }
+        if (Array.isArray(err.data.steps)) {
+          setLastQuickSteps(err.data.steps as QuickStartStep[]);
+        }
+      }
       notify((err as Error).message, 'err');
     } finally {
       setQuickBusy(null);
@@ -99,6 +113,18 @@ export function useAppBootstrap(notify: (message: string, tone?: ToastItem['tone
         'ok',
       );
     } catch (err) {
+      if (err instanceof ApiError && err.data) {
+        if (typeof err.data.generatedToken === 'string' && err.data.generatedToken) {
+          setStoredToken(err.data.generatedToken);
+          setAuthInput(err.data.generatedToken);
+        }
+        if (err.data.config) {
+          setConfig(err.data.config as SanitizedConfig);
+        }
+        if (Array.isArray(err.data.steps)) {
+          setLastQuickSteps(err.data.steps as QuickStartStep[]);
+        }
+      }
       notify((err as Error).message, 'err');
     } finally {
       setQuickBusy(null);
@@ -110,6 +136,26 @@ export function useAppBootstrap(notify: (message: string, tone?: ToastItem['tone
     setAuthOpen(false);
     void bootstrap();
   }, [authInput, bootstrap]);
+
+  const generateAndApplyToken = useCallback(async () => {
+    setGeneratingToken(true);
+    try {
+      const res = await apiFetch<{ ok: true; token: string; config: SanitizedConfig }>(
+        '/api/auth/generate-token',
+        { method: 'POST', body: JSON.stringify({ save: true }) },
+      );
+      setStoredToken(res.token);
+      setAuthInput(res.token);
+      setConfig(res.config);
+      setAuthOpen(false);
+      notify('已一键生成并保存新 Bearer Token，正在重连…', 'ok');
+      await bootstrap();
+    } catch (err) {
+      notify((err as Error).message, 'err');
+    } finally {
+      setGeneratingToken(false);
+    }
+  }, [bootstrap, notify]);
 
   return {
     config,
@@ -123,6 +169,8 @@ export function useAppBootstrap(notify: (message: string, tone?: ToastItem['tone
     setAuthOpen,
     authInput,
     setAuthInput,
+    generatingToken,
+    generateAndApplyToken,
     sseEpoch,
     bootstrap,
     handleQuickStart,

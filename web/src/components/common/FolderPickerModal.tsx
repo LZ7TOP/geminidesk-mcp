@@ -21,25 +21,26 @@ export function FolderPickerModal({
   onSelect: (path: string) => void;
   onClose: () => void;
 }) {
-  const [currentPath, setCurrentPath] = useState(initialPath || '/');
-  const [manualInput, setManualInput] = useState(initialPath || '/');
+  const [currentPath, setCurrentPath] = useState(initialPath || '~');
+  const [manualInput, setManualInput] = useState(initialPath || '~');
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadDir = useCallback(async (targetPath: string) => {
-    const clean = targetPath.trim() || '/';
+    const clean = targetPath.trim() || '~';
     setLoading(true);
     setError(null);
     try {
       const res = await callTool<{
-        path: string;
+        directory?: string;
+        path?: string;
         entries: DirEntry[];
       }>('fs_list_directory', {
         path: clean,
-        showHidden: false,
+        includeHidden: false,
       });
-      const resolved = res.path || clean;
+      const resolved = res.directory || res.path || clean;
       setCurrentPath(resolved);
       setManualInput(resolved);
       const dirs = (res.entries || [])
@@ -55,14 +56,27 @@ export function FolderPickerModal({
 
   useEffect(() => {
     if (open) {
-      void loadDir(initialPath || recentWorkspaces[0] || '/');
+      void loadDir(initialPath || recentWorkspaces[0] || '~');
     }
   }, [open, initialPath, recentWorkspaces, loadDir]);
 
   if (!open) return null;
 
+  const isRootPath = !currentPath || currentPath === '/' || /^[A-Za-z]:\\?$/.test(currentPath);
+
   const goParent = () => {
-    if (currentPath === '/' || !currentPath) return;
+    if (isRootPath) return;
+    const winDrive = currentPath.match(/^([A-Za-z]:)[\\/]?/);
+    if (winDrive) {
+      const rest = currentPath
+        .slice(winDrive[0].length)
+        .split(/[\\/]+/)
+        .filter(Boolean);
+      const parent =
+        rest.length <= 1 ? `${winDrive[1]}\\` : `${winDrive[1]}\\${rest.slice(0, -1).join('\\')}`;
+      void loadDir(parent);
+      return;
+    }
     const normalized = currentPath.replace(/\/+$/, '');
     const idx = normalized.lastIndexOf('/');
     const parent = idx <= 0 ? '/' : normalized.slice(0, idx);
@@ -112,7 +126,7 @@ export function FolderPickerModal({
             </div>
             <div className="flex flex-wrap gap-1.5">
               {recentWorkspaces.slice(0, 6).map((ws) => {
-                const name = ws.split('/').filter(Boolean).pop() || ws;
+                const name = ws.split(/[\\/]/).filter(Boolean).pop() || ws;
                 const active = ws === currentPath;
                 return (
                   <button
@@ -144,7 +158,7 @@ export function FolderPickerModal({
           <button
             type="button"
             onClick={goParent}
-            disabled={currentPath === '/' || loading}
+            disabled={isRootPath || loading}
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition hover:opacity-85 disabled:opacity-40"
             style={{
               borderColor: 'var(--prism-border-strong)',

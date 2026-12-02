@@ -278,7 +278,7 @@ export function useFilePane({
     try {
       const qs = new URLSearchParams();
       for (const p of paths) qs.append('paths', p);
-      const dirName = (currentDir || '').split('/').filter(Boolean).pop() || 'archive';
+      const dirName = (currentDir || '').split(/[\\/]/).filter(Boolean).pop() || 'archive';
       await authorizedDownload(
         `/api/files/zip?${qs.toString()}`,
         `${dirName}-${timestampSlug()}.zip`,

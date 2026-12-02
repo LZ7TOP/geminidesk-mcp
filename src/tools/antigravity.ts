@@ -3,9 +3,10 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { resolveExecutable, type ConfigStore } from '../config.js';
+import { fileExistsSync, resolveExecutable, type ConfigStore } from '../config.js';
 import { runProcess, startProcessStream, type StreamCommandHandle } from '../utils/exec.js';
 import { runtimeLogger } from '../utils/logger.js';
 import {
@@ -155,42 +156,42 @@ interface PersistedUsageData {
 
 export const FALLBACK_MODEL_PRESETS: AntigravityModelInfo[] = [
   {
-    id: 'gemini-4-hydrogen-high',
-    label: 'Gemini 4 Hydrogen (High)',
+    id: 'gemini-4-neon-high',
+    label: 'Gemini 4 Neon (High)',
     provider: 'Google',
-    family: 'Gemini 4 Hydrogen',
+    family: 'Gemini 4 Neon',
     effort: 'High',
-    contextWindow: 512_000,
+    contextWindow: 1_000_000,
     tag: '深度推理',
     accent: 'cobalt',
   },
   {
-    id: 'gemini-4-hydrogen-xhigh',
-    label: 'Gemini 4 Hydrogen (XHigh)',
+    id: 'gemini-4-neon-xhigh',
+    label: 'Gemini 4 Neon (XHigh)',
     provider: 'Google',
-    family: 'Gemini 4 Hydrogen',
+    family: 'Gemini 4 Neon',
     effort: 'XHigh',
-    contextWindow: 512_000,
+    contextWindow: 1_000_000,
     tag: '极限推理',
     accent: 'iris',
   },
   {
-    id: 'gemini-4-hydrogen-medium',
-    label: 'Gemini 4 Hydrogen (Medium)',
+    id: 'gemini-4-neon-medium',
+    label: 'Gemini 4 Neon (Medium)',
     provider: 'Google',
-    family: 'Gemini 4 Hydrogen',
+    family: 'Gemini 4 Neon',
     effort: 'Medium',
-    contextWindow: 512_000,
+    contextWindow: 1_000_000,
     tag: '均衡开发',
     accent: 'emerald',
   },
   {
-    id: 'gemini-4-hydrogen-low',
-    label: 'Gemini 4 Hydrogen (Low)',
+    id: 'gemini-4-neon-low',
+    label: 'Gemini 4 Neon (Low)',
     provider: 'Google',
-    family: 'Gemini 4 Hydrogen',
+    family: 'Gemini 4 Neon',
     effort: 'Low',
-    contextWindow: 512_000,
+    contextWindow: 1_000_000,
     tag: '极速响应',
     accent: 'amber',
   },
@@ -329,26 +330,58 @@ function classifyModelInfo(id: string, rawLabel?: string): AntigravityModelInfo 
 
   let provider = 'Google';
   if (lower.includes('claude')) provider = 'Anthropic';
-  else if (lower.includes('gpt') || lower.includes('o3') || lower.includes('o4'))
-    provider = 'OpenAI';
+  else if (lower.includes('gpt') || /(?:^|[-_])o[34](?:$|[-_])/i.test(lower)) provider = 'OpenAI';
+
+  const parenMatch = label.match(/\(([^)]+)\)\s*$/);
+  const parenText = parenMatch ? parenMatch[1].trim() : '';
+  const parenLower = parenText.toLowerCase();
+  const idEffortMatch = lower.match(/(?:^|[-_\s])(xhigh|max|high|medium|low)(?:$|[-_\s])/i);
 
   let effort = 'Standard';
+  if (['xhigh', 'max', 'high', 'medium', 'low'].includes(parenLower)) {
+    effort =
+      parenLower === 'xhigh'
+        ? 'XHigh'
+        : parenLower === 'max'
+          ? 'Max'
+          : parenLower === 'high'
+            ? 'High'
+            : parenLower === 'medium'
+              ? 'Medium'
+              : 'Low';
+  } else if (parenText) {
+    effort = parenText;
+  } else if (idEffortMatch) {
+    const token = idEffortMatch[1].toLowerCase();
+    effort =
+      token === 'xhigh'
+        ? 'XHigh'
+        : token === 'max'
+          ? 'Max'
+          : token === 'high'
+            ? 'High'
+            : token === 'medium'
+              ? 'Medium'
+              : 'Low';
+  } else if (/(?:^|[-_])flash(?:$|[-_])/i.test(lower) || /(?:^|[-_])mini(?:$|[-_])/i.test(lower)) {
+    effort = 'Low';
+  } else if (/(?:^|[-_])thinking(?:$|[-_])/i.test(lower)) {
+    effort = 'High';
+  }
+
   let tag = '通用模型';
-  let accent: AntigravityModelInfo['accent'] = 'cobalt';
-  if (lower.includes('xhigh') || lower.includes('max')) {
-    effort = 'XHigh';
+  let accent: AntigravityModelInfo['accent'] = 'slate';
+  const effortLower = effort.toLowerCase();
+  if (effortLower === 'xhigh' || effortLower === 'max') {
     tag = '极限推理';
     accent = 'iris';
-  } else if (lower.includes('high') || lower.includes('opus') || lower.includes('thinking')) {
-    effort = 'High';
+  } else if (effortLower === 'high' || effortLower === 'neon') {
     tag = '深度推理';
     accent = 'cobalt';
-  } else if (lower.includes('medium') || lower.includes('sonnet')) {
-    effort = 'Medium';
+  } else if (effortLower === 'medium' || effortLower === 'carbon') {
     tag = '均衡开发';
     accent = 'emerald';
-  } else if (lower.includes('low') || lower.includes('flash') || lower.includes('mini')) {
-    effort = 'Low';
+  } else if (effortLower === 'low' || effortLower === 'argon') {
     tag = '极速响应';
     accent = 'amber';
   }
@@ -357,7 +390,7 @@ function classifyModelInfo(id: string, rawLabel?: string): AntigravityModelInfo 
   if (lower.includes('gemini')) contextWindow = 1_000_000;
   else if (lower.includes('claude')) contextWindow = 200_000;
   else if (lower.includes('gpt-4.1')) contextWindow = 1_000_000;
-  else if (lower.includes('gpt') || lower.includes('o3') || lower.includes('o4'))
+  else if (lower.includes('gpt') || /(?:^|[-_])o[34](?:$|[-_])/i.test(lower))
     contextWindow = 200_000;
   else contextWindow = 128_000;
 
@@ -379,7 +412,7 @@ function getModelMeta(modelId: string): AntigravityModelInfo {
   const pool = cachedModels?.data.models.length ? cachedModels.data.models : FALLBACK_MODEL_PRESETS;
   return (
     pool.find((m) => m.id === modelId) ??
-    classifyModelInfo(modelId || pool[0]?.id || 'gemini-4-hydrogen-high')
+    classifyModelInfo(modelId || pool[0]?.id || 'gemini-4-neon-high')
   );
 }
 
@@ -478,7 +511,7 @@ function commitTaskUsage(task: AntigravityTaskRecord): void {
 export function resolveAgyExecutable(configuredPath: string): string {
   const custom = configuredPath.trim();
   if (custom && custom !== 'agy') {
-    if (path.isAbsolute(custom) && fsSync.existsSync(custom)) {
+    if (path.isAbsolute(custom) && fileExistsSync(custom)) {
       return custom;
     }
     const resolvedCustom = resolveExecutable(custom);
@@ -488,7 +521,7 @@ export function resolveAgyExecutable(configuredPath: string): string {
   }
 
   const fromPath = resolveExecutable('agy');
-  if (fromPath !== 'agy' && fsSync.existsSync(fromPath)) {
+  if (fromPath !== 'agy' && fileExistsSync(fromPath)) {
     return fromPath;
   }
 
@@ -496,10 +529,14 @@ export function resolveAgyExecutable(configuredPath: string): string {
   const candidates =
     process.platform === 'win32'
       ? [
+          process.env.LOCALAPPDATA
+            ? path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe')
+            : '',
+          path.join(home, 'AppData', 'Local', 'agy', 'bin', 'agy.exe'),
           path.join(home, '.local', 'bin', 'agy.exe'),
           path.join(home, '.gemini', 'bin', 'agy.exe'),
           path.join(home, 'AppData', 'Local', 'Programs', 'Antigravity', 'bin', 'agy.exe'),
-        ]
+        ].filter(Boolean)
       : [
           path.join(home, '.local', 'bin', 'agy'),
           path.join(home, '.gemini', 'bin', 'agy'),
@@ -511,7 +548,7 @@ export function resolveAgyExecutable(configuredPath: string): string {
 
   for (const candidate of candidates) {
     try {
-      if (fsSync.existsSync(candidate)) {
+      if (fileExistsSync(candidate)) {
         return candidate;
       }
     } catch {
@@ -618,6 +655,39 @@ function extractFirstJsonObject(raw: string): Record<string, unknown> | null {
   return null;
 }
 
+function parseAgyUsageTsv(raw: string): OfficialQuotaGroup[] {
+  const groupMap = new Map<string, OfficialQuotaBucket[]>();
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parts = line.split('\t').map((s) => s.trim());
+    if (parts.length < 3) continue;
+    const [groupName, bucketName, pctRaw, resetTime = ''] = parts;
+    const pctNum = Number(pctRaw.replace(/%$/, ''));
+    if (!Number.isFinite(pctNum)) continue;
+    const clampedPct = Math.max(0, Math.min(100, pctNum));
+    const lowerName = bucketName.toLowerCase();
+    const win = lowerName.includes('five') || lowerName.includes('5h') ? '5h' : 'weekly';
+    const prefix = groupName.toLowerCase().includes('claude') ? '3p' : 'gemini';
+    const buckets = groupMap.get(groupName) ?? [];
+    buckets.push({
+      id: `${prefix}-${win}`,
+      name: bucketName,
+      description: '',
+      window: win,
+      remainingFraction: clampedPct / 100,
+      remainingPercent: Number(clampedPct.toFixed(1)),
+      resetTime,
+    });
+    groupMap.set(groupName, buckets);
+  }
+  return Array.from(groupMap.entries()).map(([name, buckets]) => ({
+    name,
+    description: '',
+    buckets,
+  }));
+}
+
 export async function fetchOfficialQuota(
   binaryPath: string,
   forceRefresh = false,
@@ -646,7 +716,7 @@ export async function fetchOfficialQuota(
       usageJson?.command as { data?: { description?: string; groups?: unknown[] } } | undefined
     )?.data;
 
-    const groups: OfficialQuotaGroup[] = [];
+    let groups: OfficialQuotaGroup[] = [];
     if (Array.isArray(commandData?.groups)) {
       for (const g of commandData.groups) {
         const groupObj = g as {
@@ -687,6 +757,33 @@ export async function fetchOfficialQuota(
       }
     }
 
+    let description = String(commandData?.description || '');
+    let fallbackErr = '';
+    if (groups.length < 2) {
+      const tsvRes = await runProcess(binaryPath, ['usage'], {
+        timeoutMs: 15_000,
+        maxOutputBytes: 64 * 1024,
+      }).catch((e) => ({
+        exitCode: 1,
+        stdout: '',
+        stderr: e instanceof Error ? e.message : String(e),
+      }));
+      if (tsvRes.exitCode === 0 && tsvRes.stdout.trim()) {
+        const tsvGroups = parseAgyUsageTsv(tsvRes.stdout);
+        const existingNames = new Set(groups.map((g) => g.name));
+        for (const tg of tsvGroups) {
+          if (!existingNames.has(tg.name)) {
+            groups.push(tg);
+          }
+        }
+      } else if (tsvRes.stderr?.trim()) {
+        fallbackErr = tsvRes.stderr.trim();
+      }
+      if (!description && typeof usageJson?.response === 'string') {
+        description = '';
+      }
+    }
+
     let credits: OfficialQuotaInfo['credits'] = null;
     void creditsRes;
 
@@ -694,7 +791,7 @@ export async function fetchOfficialQuota(
       const data: OfficialQuotaInfo = {
         source: 'official',
         fetchedAt: new Date().toISOString(),
-        description: String(commandData?.description || ''),
+        description,
         groups,
         credits,
       };
@@ -710,7 +807,7 @@ export async function fetchOfficialQuota(
         description: '',
         groups: [],
         credits: null,
-        error: usageRes.stderr?.trim() || '官方 /usage 接口未返回额度分组',
+        error: fallbackErr || usageRes.stderr?.trim() || '官方 /usage 接口未返回额度分组',
       }
     );
   } catch (err) {
@@ -756,7 +853,7 @@ export async function getOfficialAntigravitySnapshot(
       activeModel = modelsRes.models[0].id;
     }
     return {
-      installed: fsSync.existsSync(binPath),
+      installed: fileExistsSync(binPath),
       version: null as string | null,
       binaryPath: binPath,
       activeModel,
@@ -935,15 +1032,31 @@ function buildLocalTelemetry(configStore: ConfigStore) {
 }
 
 function parseWorkspaceUri(raw: string): string {
+  const convertUri = (uri: string): string => {
+    const trimmed = uri.trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('file://')) {
+      try {
+        return fileURLToPath(trimmed);
+      } catch {
+        const decoded = decodeURIComponent(trimmed.replace(/^file:\/\//i, ''));
+        if (process.platform === 'win32' && /^\/[A-Za-z]:/.test(decoded)) {
+          return decoded.slice(1).replace(/\//g, '\\');
+        }
+        return decoded;
+      }
+    }
+    return trimmed;
+  };
   try {
     const arr = JSON.parse(raw) as unknown;
     if (Array.isArray(arr) && typeof arr[0] === 'string') {
-      return decodeURIComponent(arr[0].replace(/^file:\/\//, ''));
+      return convertUri(arr[0]);
     }
   } catch {
     // ignore
   }
-  return raw || '';
+  return convertUri(raw || '');
 }
 
 const TITLES_FILE_PATH = path.join(
@@ -1012,6 +1125,12 @@ function getConversationDbSources(): Array<{ source: 'cli' | 'ide'; dbPath: stri
   return candidates.filter((c) => fsSync.existsSync(c.dbPath));
 }
 
+type NodeSqliteDatabaseSync = {
+  exec(sql: string): void;
+  prepare(sql: string): { all(): unknown[] };
+  close(): void;
+};
+
 async function runSqliteJsonQuery<T>(
   sqlite: string,
   dbPath: string,
@@ -1019,6 +1138,31 @@ async function runSqliteJsonQuery<T>(
   timeoutMs = 8000,
   maxOutputBytes = 2 * 1024 * 1024,
 ): Promise<T[]> {
+  // Prefer Node.js built-in node:sqlite (Node 22+) so Windows/Linux work without external sqlite3 CLI
+  try {
+    const mod = (await import('node:sqlite' as string)) as {
+      DatabaseSync?: new (p: string, opts?: { readOnly?: boolean }) => NodeSqliteDatabaseSync;
+    };
+    if (mod.DatabaseSync) {
+      const db = new mod.DatabaseSync(dbPath, { readOnly: true });
+      try {
+        db.exec('PRAGMA busy_timeout = 3000;');
+        const rows = db.prepare(sql).all();
+        return rows.map((r) =>
+          r && typeof r === 'object' ? { ...(r as Record<string, unknown>) } : r,
+        ) as T[];
+      } finally {
+        try {
+          db.close();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } catch {
+    // Fall back to sqlite3 CLI if node:sqlite is unavailable or fails
+  }
+
   // Use PRAGMA query_only = ON with normal file path so SQLite reads -wal/-shm cleanly
   // without ever writing to the DB (file:...?mode=ro fails on WAL when -shm is absent)
   const res = await runProcess(
@@ -1085,7 +1229,7 @@ export async function listAntigravityConversations(
       COALESCE(fts.agent_chars, 0) AS agent_chars,
       COALESCE(fts.first_user_body, '') AS first_user_body
     FROM conversation_summaries cs
-    INNER JOIN (
+    LEFT JOIN (
       SELECT
         conversation_id,
         SUM(length(user_body)) AS user_chars,
@@ -1093,8 +1237,12 @@ export async function listAntigravityConversations(
         MAX(CASE WHEN length(user_body) > 0 THEN user_body ELSE '' END) AS first_user_body
       FROM conversations_fts
       GROUP BY conversation_id
-      HAVING SUM(length(user_body)) > 0 OR SUM(length(agent_body)) > 0
     ) fts ON cs.conversation_id = fts.conversation_id
+    WHERE cs.step_count > 0
+       OR length(COALESCE(cs.title, '')) > 0
+       OR length(COALESCE(cs.preview, '')) > 0
+       OR COALESCE(fts.user_chars, 0) > 0
+       OR COALESCE(fts.agent_chars, 0) > 0
     ORDER BY cs.last_modified_time DESC
     LIMIT ${safeLimit};
   `;
@@ -1145,13 +1293,39 @@ export async function listAntigravityConversations(
     }),
   );
 
-  // Deduplicate by id (cli takes precedence over ide) and sort by lastModifiedTime DESC
+  // Merge entries from cli and ide for the same conversation ID, preferring richer metadata
   const merged = new Map<string, AntigravityConversationInfo>();
   for (const list of results) {
     for (const item of list) {
-      if (!merged.has(item.id)) {
+      const existing = merged.get(item.id);
+      if (!existing) {
         merged.set(item.id, item);
+        continue;
       }
+      const pickTitle =
+        customTitlesStore[item.id] ||
+        (existing.title && existing.title !== '未命名会话' ? existing.title : item.title);
+      const pickPreview = existing.preview || item.preview;
+      const pickStepCount = Math.max(existing.stepCount, item.stepCount);
+      const pickEstTotal = Math.max(existing.estimatedTotalTokens, item.estimatedTotalTokens);
+      const pickLastModified =
+        item.lastModifiedTime > existing.lastModifiedTime
+          ? item.lastModifiedTime
+          : existing.lastModifiedTime;
+      merged.set(item.id, {
+        ...existing,
+        title: pickTitle || '未命名会话',
+        preview: pickPreview,
+        stepCount: pickStepCount,
+        status: existing.status !== 'UNKNOWN' ? existing.status : item.status,
+        workspace: existing.workspace || item.workspace,
+        lastModifiedTime: pickLastModified,
+        parentConversationId: existing.parentConversationId || item.parentConversationId,
+        estimatedInputTokens: Math.max(existing.estimatedInputTokens, item.estimatedInputTokens),
+        estimatedOutputTokens: Math.max(existing.estimatedOutputTokens, item.estimatedOutputTokens),
+        estimatedTotalTokens: pickEstTotal,
+        occupancyPercent: Math.max(existing.occupancyPercent, item.occupancyPercent),
+      });
     }
   }
 
@@ -1198,6 +1372,88 @@ function sliceBodyByByteOffsets(
     }
   }
   return out;
+}
+
+async function readTranscriptTurnsFallback(
+  conversationId: string,
+): Promise<AntigravityHistoryTurn[]> {
+  const candidates = [
+    path.join(
+      os.homedir(),
+      '.gemini',
+      'antigravity',
+      'brain',
+      conversationId,
+      '.system_generated',
+      'logs',
+      'transcript.jsonl',
+    ),
+    path.join(
+      os.homedir(),
+      '.gemini',
+      'antigravity-cli',
+      'brain',
+      conversationId,
+      '.system_generated',
+      'logs',
+      'transcript.jsonl',
+    ),
+  ];
+
+  for (const filePath of candidates) {
+    if (!fsSync.existsSync(filePath)) continue;
+    try {
+      const raw = await fs.readFile(filePath, 'utf8');
+      const turns: AntigravityHistoryTurn[] = [];
+      let currentTurn: AntigravityHistoryTurn | null = null;
+      for (const line of raw.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        let rec: {
+          step_index?: number;
+          source?: string;
+          type?: string;
+          content?: string;
+        };
+        try {
+          rec = JSON.parse(line) as typeof rec;
+        } catch {
+          continue;
+        }
+        const stepIdx = Number(rec.step_index ?? 0);
+        if (rec.type === 'USER_INPUT' || rec.source === 'USER_EXPLICIT') {
+          let text = String(rec.content || '');
+          const reqMatch = text.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i);
+          if (reqMatch) text = reqMatch[1].trim();
+          if (text.trim()) {
+            currentTurn = { stepIndex: stepIdx, prompt: text.trim(), response: '' };
+            turns.push(currentTurn);
+          }
+        } else if (
+          rec.source === 'MODEL' &&
+          (rec.type === 'FINAL_RESPONSE' || rec.type === 'ASSISTANT_RESPONSE') &&
+          typeof rec.content === 'string' &&
+          rec.content.trim()
+        ) {
+          if (!currentTurn) {
+            currentTurn = {
+              stepIndex: stepIdx,
+              prompt: '（历史会话上下文）',
+              response: rec.content.trim(),
+            };
+            turns.push(currentTurn);
+          } else {
+            currentTurn.response = currentTurn.response
+              ? `${currentTurn.response}\n\n${rec.content.trim()}`
+              : rec.content.trim();
+          }
+        }
+      }
+      if (turns.length > 0) return turns;
+    } catch {
+      // ignore unreadable transcript
+    }
+  }
+  return [];
 }
 
 /**
@@ -1250,12 +1506,35 @@ export async function getAntigravityConversationMessages(conversationId: string)
     agent_body: string;
   };
 
+  let bestTurns: AntigravityHistoryTurn[] = [];
+  let bestSource: 'cli' | 'ide' | null = null;
+  let mergedTitle = '';
+  let mergedPreview = '';
+  let mergedWorkspace = '';
+  let mergedStepCount = 0;
+  let mergedLastModified = '';
+  let foundAnyMeta = false;
+
   for (const { source, dbPath } of sources) {
     const [metaRows, ftsRows] = await Promise.all([
       runSqliteJsonQuery<MetaRow>(sqlite, dbPath, metaSql, 6000, 64 * 1024),
       runSqliteJsonQuery<FtsRow>(sqlite, dbPath, ftsSql, 8000, 4 * 1024 * 1024),
     ]);
     if (!metaRows.length && !ftsRows.length) continue;
+
+    foundAnyMeta = true;
+    const meta = metaRows[0];
+    if (meta) {
+      if (!mergedTitle && meta.title?.trim()) mergedTitle = meta.title.trim();
+      if (!mergedPreview && meta.preview?.trim()) mergedPreview = meta.preview.trim();
+      if (!mergedWorkspace && meta.workspace_uris) {
+        mergedWorkspace = parseWorkspaceUri(meta.workspace_uris);
+      }
+      mergedStepCount = Math.max(mergedStepCount, Number(meta.step_count) || 0);
+      if ((meta.last_modified_time || '') > mergedLastModified) {
+        mergedLastModified = meta.last_modified_time || '';
+      }
+    }
 
     const events: Array<{ step: number; role: 'user' | 'agent'; text: string }> = [];
     for (const row of ftsRows) {
@@ -1293,21 +1572,34 @@ export async function getAntigravityConversationMessages(conversationId: string)
       }
     }
 
-    const meta = metaRows[0];
-    const customTitle = customTitlesStore[trimmedId];
-    return {
-      conversationId: trimmedId,
-      title:
-        customTitle ||
-        deriveFallbackTitle(meta?.title || '', meta?.preview || '', turns[0]?.prompt || ''),
-      workspace: parseWorkspaceUri(meta?.workspace_uris || ''),
-      stepCount: Number(meta?.step_count) || 0,
-      lastModifiedTime: meta?.last_modified_time || '',
-      source,
-      turns,
-    };
+    if (turns.length > bestTurns.length || bestSource === null) {
+      bestTurns = turns;
+      bestSource = source;
+    }
   }
-  return null;
+
+  if (bestTurns.length === 0) {
+    const transcriptTurns = await readTranscriptTurnsFallback(trimmedId);
+    if (transcriptTurns.length > 0) {
+      bestTurns = transcriptTurns;
+      bestSource = bestSource ?? 'ide';
+      foundAnyMeta = true;
+    }
+  }
+
+  if (!foundAnyMeta || !bestSource) return null;
+
+  const customTitle = customTitlesStore[trimmedId];
+  return {
+    conversationId: trimmedId,
+    title:
+      customTitle || deriveFallbackTitle(mergedTitle, mergedPreview, bestTurns[0]?.prompt || ''),
+    workspace: mergedWorkspace,
+    stepCount: mergedStepCount,
+    lastModifiedTime: mergedLastModified,
+    source: bestSource,
+    turns: bestTurns,
+  };
 }
 
 async function readConversationContentForCompress(conversationId: string): Promise<{
@@ -1343,11 +1635,19 @@ async function readConversationContentForCompress(conversationId: string): Promi
     user_body: string;
     agent_body: string;
   };
+  let best: {
+    title: string;
+    preview: string;
+    stepCount: number;
+    workspace: string;
+    userBody: string;
+    agentBody: string;
+  } | null = null;
   for (const { dbPath } of sources) {
     const rows = await runSqliteJsonQuery<Row>(sqlite, dbPath, sql, 8000, 1024 * 1024);
     if (!rows.length) continue;
     const row = rows[0];
-    return {
+    const candidate = {
       title:
         customTitlesStore[conversationId] ||
         deriveFallbackTitle(row.title, row.preview, row.user_body),
@@ -1357,8 +1657,13 @@ async function readConversationContentForCompress(conversationId: string): Promi
       userBody: row.user_body || '',
       agentBody: row.agent_body || '',
     };
+    const candidateLen = candidate.userBody.length + candidate.agentBody.length;
+    const bestLen = best ? best.userBody.length + best.agentBody.length : -1;
+    if (!best || candidateLen > bestLen) {
+      best = candidate;
+    }
   }
-  return null;
+  return best;
 }
 
 function recordTask(task: AntigravityTaskRecord): void {
@@ -1545,14 +1850,10 @@ export async function startAntigravityTaskStream(
   let effectiveConversationId = options.conversationId?.trim() || undefined;
 
   if (effectiveConversationId) {
-    const cliConvDb = path.join(
-      os.homedir(),
-      '.gemini',
-      'antigravity-cli',
-      'conversations',
-      `${effectiveConversationId}.db`,
-    );
-    if (!fsSync.existsSync(cliConvDb)) {
+    const cliConvDir = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'conversations');
+    const cliConvDb = path.join(cliConvDir, `${effectiveConversationId}.db`);
+    const cliConvPb = path.join(cliConvDir, `${effectiveConversationId}.pb`);
+    if (!fsSync.existsSync(cliConvDb) && !fsSync.existsSync(cliConvPb)) {
       // IDE-only conversation: carry recent turns as compact context so CLI can seamlessly continue
       const ideHistory = await getAntigravityConversationMessages(effectiveConversationId).catch(
         () => null,

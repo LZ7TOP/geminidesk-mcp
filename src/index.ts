@@ -116,7 +116,7 @@ async function runMcpSelfTest(cfg: McpConfig) {
   const transport = new StreamableHTTPClientTransport(new URL(localMcpUrl), {
     requestInit: { headers },
   });
-  const client = new Client({ name: 'local-selftest', version: '1.2.0' });
+  const client = new Client({ name: 'local-selftest', version: '1.3.0' });
   await client.connect(transport);
   const listRes = await client.listTools();
   await transport.terminateSession().catch(() => {});
@@ -229,6 +229,19 @@ function verifyAuthToken(req: IncomingMessage, url: URL, cfg: McpConfig): boolea
   }
 
   return false;
+}
+
+function isDirectLocalLoopback(req: IncomingMessage): boolean {
+  if (
+    req.headers['x-forwarded-for'] ||
+    req.headers['cf-connecting-ip'] ||
+    req.headers['x-real-ip'] ||
+    req.headers.forwarded
+  ) {
+    return false;
+  }
+  const addr = req.socket?.remoteAddress || '';
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
 }
 
 function applyCorsHeaders(
@@ -381,7 +394,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         const tunnelStatus = tunnelManager.getStatus();
         sendJson(res, 200, {
           status: 'ok',
-          version: '1.2.0',
+          version: '1.3.0',
           transports: ['streamable-http', 'sse'],
           endpoints: {
             streamableHttp: cfg.http.path,
@@ -438,7 +451,19 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           sendJson(res, 404, { ok: false, error: 'Web UI API is disabled.' });
           return;
         }
-        if (!verifyAuthToken(req, url, cfg)) {
+        if (req.method === 'GET' && url.pathname === '/api/auth/status') {
+          sendJson(res, 200, {
+            ok: true,
+            hasAuthToken: Boolean(cfg.http.authToken),
+            canGenerateLocally: isDirectLocalLoopback(req),
+          });
+          return;
+        }
+        const canGenerateTokenLocally =
+          req.method === 'POST' &&
+          url.pathname === '/api/auth/generate-token' &&
+          isDirectLocalLoopback(req);
+        if (!canGenerateTokenLocally && !verifyAuthToken(req, url, cfg)) {
           res.writeHead(401, {
             'Content-Type': 'application/json; charset=utf-8',
             'WWW-Authenticate': 'Bearer',
@@ -1008,8 +1033,8 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             runSelfTest?: boolean;
           };
           const steps: Array<{ key: string; label: string; ok: boolean; detail: string }> = [];
+          let generatedToken: string | null = null;
           try {
-            let generatedToken: string | null = null;
             let activeCfg = configStore.get();
 
             // Step 1: Ensure authToken is set
@@ -1040,7 +1065,9 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               ok: true,
               detail: daemon.running
                 ? `macOS launchd 守护运行中 (PID ${daemon.pid ?? '-'})`
-                : `HTTP 服务在线 (${activeCfg.http.host}:${activeCfg.http.port})`,
+                : !daemon.supported
+                  ? `${process.platform === 'win32' ? 'Windows' : '当前平台'}本机 HTTP 服务在线 (${activeCfg.http.host}:${activeCfg.http.port})`
+                  : `HTTP 服务在线 (${activeCfg.http.host}:${activeCfg.http.port})`,
             });
 
             // Step 3: Start Public HTTPS Tunnel (cloudflared / ngrok / tailscale)
@@ -1145,7 +1172,13 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               error: msg,
             });
             runtimeLogger.error('quick', `一键启动失败: ${msg}`);
-            sendJson(res, 400, { ok: false, error: msg, steps });
+            sendJson(res, 400, {
+              ok: false,
+              error: msg,
+              steps,
+              generatedToken,
+              config: configStore.getSanitized(),
+            });
           }
           return;
         }
