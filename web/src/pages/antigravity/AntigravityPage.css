@@ -259,3 +259,13 @@
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+/* Official monochrome OpenAI SVG mark adapts to dark/light Prism surfaces */
+.prism-brand-openai {
+  filter: invert(1);
+}
+
+.prism-studio[data-prism-theme='crystal'] .prism-brand-openai,
+.prism-studio[data-prism-theme='alabaster'] .prism-brand-openai {
+  filter: none;
+}

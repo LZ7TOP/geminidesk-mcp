@@ -1,6 +1,7 @@
 import React from 'react';
 import antigravityLogoUrl from '../../../assets/antigravity-logo.png';
 import geminiLogoUrl from '../../../assets/brands/google-gemini.svg';
+import googleLogoUrl from '../../../assets/brands/google-color.svg';
 import orchestratorLogoUrl from '../../../assets/brands/google-orchestrator.svg';
 import claudeLogoUrl from '../../../assets/brands/anthropic-claude.svg';
 import openaiLogoUrl from '../../../assets/brands/openai.svg';
@@ -46,17 +47,20 @@ export function ProviderBrandIcon({
     alt = 'OpenAI';
   } else if (hint.includes('orchestrator')) {
     src = orchestratorLogoUrl;
-    alt = 'Google Orchestrator';
-  } else if (hint.includes('google') || hint.includes('gemini')) {
+    alt = 'Google DeepMind Orchestrator';
+  } else if (hint.includes('gemini')) {
     src = geminiLogoUrl;
     alt = 'Google Gemini';
+  } else if (hint.includes('google')) {
+    src = googleLogoUrl;
+    alt = 'Google';
   }
 
   return (
     <img
       src={src}
       alt={alt}
-      className={`${className} shrink-0 object-contain select-none ${src === antigravityLogoUrl ? 'rounded-[5px]' : ''}`}
+      className={`${className} shrink-0 object-contain select-none ${src === antigravityLogoUrl ? 'rounded-[5px]' : ''} ${src === openaiLogoUrl ? 'prism-brand-openai' : ''}`}
       draggable={false}
     />
   );
@@ -83,7 +87,7 @@ export function QuotaGroupBrandIcon({
         <img
           src={openaiLogoUrl}
           alt="OpenAI"
-          className={`${className} object-contain select-none`}
+          className={`${className} prism-brand-openai object-contain select-none`}
           draggable={false}
         />
       </span>
