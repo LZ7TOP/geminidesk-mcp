@@ -501,21 +501,21 @@ export function FilesView({
               e.preventDefault();
               void loadDirectory(pathInput);
             }}
-            className="flex gap-2 lg:col-span-6"
+            className="flex items-center gap-2 lg:col-span-6"
           >
             <input
               type="text"
               value={pathInput}
               onChange={(e) => setPathInput(e.target.value)}
               placeholder="输入目录路径，如 ~/WorkCode"
-              className={`${inputCls} font-mono`}
+              className={`${inputCls} min-w-0 flex-1 font-mono`}
             />
             <button type="submit" className={btnSecondary}>
               跳转
             </button>
           </form>
 
-          <form onSubmit={handleSearch} className="flex gap-2 lg:col-span-6">
+          <form onSubmit={handleSearch} className="flex items-center gap-2 lg:col-span-6">
             <Select
               value={searchMode}
               onChange={(val) => setSearchMode(val as 'name' | 'content')}
@@ -533,7 +533,7 @@ export function FilesView({
               placeholder={
                 searchMode === 'name' ? '搜索文件 glob，如 *.ts' : '全文检索关键字或正则'
               }
-              className={inputCls}
+              className={`${inputCls} min-w-0 flex-1`}
             />
             <button type="submit" className={btnPrimary}>
               <Search className="h-3.5 w-3.5" />

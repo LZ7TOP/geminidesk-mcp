@@ -190,6 +190,7 @@ export interface AuditEntry {
   category: 'read' | 'write' | 'delete' | 'exec' | 'control';
   action: string;
   argsSummary: string;
+  argsDetail?: string;
   success: boolean;
   durationMs: number;
   error?: string;

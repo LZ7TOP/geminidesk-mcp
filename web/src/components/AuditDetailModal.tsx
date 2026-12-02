@@ -69,7 +69,10 @@ export function AuditDetailModal({
 }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const argsInfo = useMemo(() => (entry ? formatArgsPayload(entry.argsSummary) : null), [entry]);
+  const argsInfo = useMemo(
+    () => (entry ? formatArgsPayload(entry.argsDetail ?? entry.argsSummary) : null),
+    [entry],
+  );
 
   const handleCopy = async (key: string, text: string, label: string) => {
     if (!text) return;
@@ -98,7 +101,7 @@ export function AuditDetailModal({
       onClose={onClose}
       title={entry ? `操作审计详情 #${entry.id}` : '操作审计详情'}
       subtitle={entry?.action || ''}
-      widthClass="w-[min(94vw,760px)]"
+      widthClass="w-[min(94vw,820px)]"
       footer={
         entry && (
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
@@ -244,7 +247,7 @@ export function AuditDetailModal({
                   {copiedKey === 'error' ? '已复制' : '复制'}
                 </Button>
               </div>
-              <pre className="max-h-40 overflow-auto rounded-lg bg-rose-950/90 p-3 font-mono text-xs text-rose-100 whitespace-pre-wrap break-all">
+              <pre className="rounded-lg bg-rose-950/90 p-3 font-mono text-xs leading-relaxed text-rose-100 whitespace-pre-wrap break-all">
                 {entry.error}
               </pre>
             </div>
@@ -255,15 +258,19 @@ export function AuditDetailModal({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  调用参数摘要
+                  调用参数详情
                 </span>
                 {argsInfo.isJson && <Badge tone="neutral">JSON</Badge>}
-                {argsInfo.truncated && <Badge tone="warn">摘要已截断</Badge>}
+                {entry.argsDetail ? (
+                  <Badge tone="ok">完整内容</Badge>
+                ) : (
+                  argsInfo.truncated && <Badge tone="warn">历史摘要（旧记录已截断）</Badge>
+                )}
               </div>
               <Button
                 variant="ghost"
                 size="xs"
-                onClick={() => void handleCopy('args', argsInfo.formatted, '参数摘要')}
+                onClick={() => void handleCopy('args', argsInfo.formatted, '调用参数')}
                 icon={
                   copiedKey === 'args' ? (
                     <Check className="h-3 w-3 text-emerald-500" />
@@ -275,7 +282,7 @@ export function AuditDetailModal({
                 {copiedKey === 'args' ? '已复制' : '复制参数'}
               </Button>
             </div>
-            <pre className="max-h-64 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-all">
+            <pre className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-all">
               {argsInfo.formatted}
             </pre>
           </div>

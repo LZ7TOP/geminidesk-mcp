@@ -12,6 +12,7 @@ export interface AuditEntry {
   category: AuditCategory;
   action: string;
   argsSummary: string;
+  argsDetail?: string;
   success: boolean;
   durationMs: number;
   error?: string;
@@ -29,6 +30,18 @@ export interface AuditStats {
     exists: boolean;
     sizeBytes: number;
   };
+}
+
+const MAX_DETAIL_CHARS = 256 * 1024;
+
+function serializeArgsDetail(args: unknown): string {
+  if (!args || typeof args !== 'object') return '{}';
+  try {
+    const raw = JSON.stringify(args);
+    return raw.length > MAX_DETAIL_CHARS ? `${raw.slice(0, MAX_DETAIL_CHARS)}...` : raw;
+  } catch {
+    return '[unserializable]';
+  }
 }
 
 function summarizeArgs(args: unknown): string {
@@ -72,6 +85,7 @@ export class AuditLogger {
             category: parsed.category ?? 'write',
             action: parsed.action,
             argsSummary: parsed.argsSummary ?? '{}',
+            argsDetail: typeof parsed.argsDetail === 'string' ? parsed.argsDetail : undefined,
             success: Boolean(parsed.success),
             durationMs: typeof parsed.durationMs === 'number' ? parsed.durationMs : 0,
             error: parsed.error,
@@ -144,6 +158,7 @@ export class AuditLogger {
       category: entry.category,
       action: entry.action,
       argsSummary: summarizeArgs(entry.args),
+      argsDetail: serializeArgsDetail(entry.args),
       success: entry.success,
       durationMs: entry.durationMs,
       error: entry.error,
@@ -184,6 +199,7 @@ export class AuditLogger {
         (e) =>
           e.action.toLowerCase().includes(needle) ||
           e.argsSummary.toLowerCase().includes(needle) ||
+          (e.argsDetail?.toLowerCase().includes(needle) ?? false) ||
           (e.error?.toLowerCase().includes(needle) ?? false),
       );
     }
