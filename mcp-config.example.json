@@ -41,6 +41,14 @@
     "enabled": true,
     "presets": []
   },
+  "antigravity": {
+    "enabled": true,
+    "binaryPath": "agy",
+    "defaultWorkspace": "~",
+    "defaultTimeoutSec": 300,
+    "autoApprovePermissions": true,
+    "sandbox": false
+  },
   "audit": {
     "enabled": true,
     "recordReads": false,

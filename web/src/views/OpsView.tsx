@@ -16,6 +16,7 @@ import {
 import { apiFetch, callTool, confirmDangerous } from '../lib/api';
 import { useDebouncedValue } from '../lib/useDebouncedValue';
 import type { AppPreset, LaunchdServiceItem, PortListenerItem, SanitizedConfig } from '../types';
+import { AntigravityPanel } from '../components/AntigravityPanel';
 import {
   Badge,
   btnDanger,
@@ -29,7 +30,7 @@ import {
   Select,
 } from '../components/ui';
 
-type OpsTab = 'services' | 'git' | 'mysql' | 'apps';
+type OpsTab = 'services' | 'git' | 'mysql' | 'apps' | 'antigravity';
 type LaunchdAction = 'kickstart' | 'enable' | 'disable';
 
 const LAUNCHD_ACTION_LABEL: Record<LaunchdAction, string> = {
@@ -278,6 +279,7 @@ export function OpsView({
             { value: 'git', label: 'Git 快捷管理' },
             { value: 'mysql', label: 'MySQL 数据库', badge: config?.mysql?.profiles?.length ?? 0 },
             { value: 'apps', label: '常用软件预设', badge: config?.apps?.presets?.length ?? 0 },
+            { value: 'antigravity', label: 'Antigravity 联动' },
           ]}
         />
       </div>
@@ -660,6 +662,9 @@ export function OpsView({
           )}
         </div>
       )}
+
+      {/* Tab 5: Antigravity Bridge */}
+      {tab === 'antigravity' && <AntigravityPanel config={config} notify={notify} />}
 
       {/* Add Preset Modal */}
       <ModalDialog

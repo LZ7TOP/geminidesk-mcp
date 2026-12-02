@@ -38,6 +38,15 @@ import {
   Select,
 } from '../components/ui';
 
+/** fs_outline 返回的符号结构（与 src/utils/codeOutline.ts 的 CodeSymbol 一致） */
+interface OutlineSymbol {
+  kind: string;
+  name: string;
+  signature: string;
+  startLine: number;
+  endLine: number;
+}
+
 interface GrepHit {
   path: string;
   line: number;
@@ -93,7 +102,7 @@ export function FilesView({
   const [editorMeta, setEditorMeta] = useState('');
   const [editorPartial, setEditorPartial] = useState(false);
   const [editorDirty, setEditorDirty] = useState(false);
-  const [skeletonText, setSkeletonText] = useState<string | null>(null);
+  const [skeletonSymbols, setSkeletonSymbols] = useState<OutlineSymbol[] | null>(null);
   const [savingFile, setSavingFile] = useState(false);
 
   // Create modal state
@@ -190,7 +199,7 @@ export function FilesView({
 
   const openEditor = async (filePath: string, startLine?: number) => {
     try {
-      setSkeletonText(null);
+      setSkeletonSymbols(null);
       const windowed = startLine !== undefined;
       const res = await callTool<FileReadResult>(
         'fs_read_file',
@@ -239,22 +248,9 @@ export function FilesView({
   const handleLoadSkeleton = async () => {
     if (!editorPath) return;
     try {
-      const res = await callTool<{
-        symbols?: Array<{
-          line: number;
-          endLine?: number;
-          kind?: string;
-          signature?: string;
-          name?: string;
-        }>;
-      }>('fs_outline', { path: editorPath });
-      if (res.symbols) {
-        setSkeletonText(
-          res.symbols
-            .map((s) => `[L${s.line}${s.endLine ? `-${s.endLine}` : ''}] ${s.signature || s.name}`)
-            .join('\n') || '未检测到符号定义',
-        );
-      }
+      // 与 fs_outline 返回的 CodeSymbol 结构保持一致：kind / name / signature / startLine / endLine
+      const res = await callTool<{ symbols?: OutlineSymbol[] }>('fs_outline', { path: editorPath });
+      setSkeletonSymbols(res.symbols ?? []);
     } catch (err) {
       notify((err as Error).message, 'err');
     }
@@ -923,14 +919,40 @@ export function FilesView({
         }
       >
         <div className="space-y-3">
-          {skeletonText && (
+          {skeletonSymbols && (
             <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3">
-              <div className="mb-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                语法骨架大纲（带精确行号）
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                <span>语法骨架大纲（带精确行号）</span>
+                <span className="font-mono text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                  {skeletonSymbols.length} 个符号
+                </span>
               </div>
-              <pre className="max-h-40 overflow-auto font-mono text-[11px] whitespace-pre-wrap text-slate-700 dark:text-slate-200">
-                {skeletonText}
-              </pre>
+              {skeletonSymbols.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">未检测到符号定义</p>
+              ) : (
+                <ul className="max-h-40 space-y-1 overflow-auto">
+                  {skeletonSymbols.map((s, idx) => (
+                    <li
+                      key={`${s.startLine}-${s.name}-${idx}`}
+                      className="flex items-start gap-2 font-mono text-[11px] leading-5"
+                    >
+                      <span className="shrink-0 rounded bg-indigo-500/10 px-1.5 text-indigo-600 dark:text-indigo-300">
+                        L{s.startLine}
+                        {s.endLine && s.endLine !== s.startLine ? `-${s.endLine}` : ''}
+                      </span>
+                      <span className="w-[4.5rem] shrink-0 text-slate-400 dark:text-slate-500">
+                        {s.kind}
+                      </span>
+                      <span
+                        className="min-w-0 truncate text-slate-700 dark:text-slate-200"
+                        title={s.signature || s.name}
+                      >
+                        {s.signature || s.name}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
           <textarea

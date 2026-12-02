@@ -168,6 +168,17 @@ export function runProcess(
   return spawnCommandInternal(file, args, options).promise;
 }
 
+export function startProcessStream(
+  file: string,
+  args: string[],
+  options: StreamCommandOptions,
+): StreamCommandHandle {
+  return spawnCommandInternal(file, args, options, {
+    runId: options.runId,
+    onChunk: options.onChunk,
+  });
+}
+
 export function runShellCommand(
   command: string,
   options: ExecCommandOptions & { shellPath?: string },

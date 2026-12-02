@@ -41,6 +41,7 @@ const TOOL_CATEGORY_LABELS: Record<ToolDescriptor['category'], string> = {
   git: 'Git',
   mysql: 'MySQL',
   apps: '软件',
+  antigravity: 'Antigravity',
   system: '系统',
 };
 

@@ -18,7 +18,8 @@ export interface ToolDescriptor {
   name: string;
   title: string;
   description: string;
-  category: 'filesystem' | 'terminal' | 'services' | 'git' | 'mysql' | 'apps' | 'system';
+  category:
+    'filesystem' | 'terminal' | 'services' | 'git' | 'mysql' | 'apps' | 'antigravity' | 'system';
   auditCategory: AuditCategory;
   params: ToolParamDescriptor[];
 }

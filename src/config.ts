@@ -76,6 +76,14 @@ export interface McpConfig {
     enabled: boolean;
     presets: AppShortcutPreset[];
   };
+  antigravity: {
+    enabled: boolean;
+    binaryPath: string;
+    defaultWorkspace: string;
+    defaultTimeoutSec: number;
+    autoApprovePermissions: boolean;
+    sandbox: boolean;
+  };
   audit: {
     enabled: boolean;
     recordReads: boolean;
@@ -471,6 +479,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
   const fileGit = (fileCfg.git ?? {}) as Record<string, unknown>;
   const fileMysql = (fileCfg.mysql ?? {}) as Record<string, unknown>;
   const fileApps = (fileCfg.apps ?? {}) as Record<string, unknown>;
+  const fileAntigravity = (fileCfg.antigravity ?? {}) as Record<string, unknown>;
   const fileAudit = (fileCfg.audit ?? {}) as Record<string, unknown>;
   const fileUi = (fileCfg.ui ?? {}) as Record<string, unknown>;
   const fileTunnel = (fileCfg.tunnel ?? {}) as Record<string, unknown>;
@@ -675,6 +684,38 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
       ),
       presets: parsedAppPresets ?? [...DEFAULT_APP_PRESETS],
     },
+    antigravity: {
+      enabled: parseBooleanEnv(
+        process.env.MCP_ANTIGRAVITY_ENABLED,
+        typeof fileAntigravity.enabled === 'boolean' ? fileAntigravity.enabled : true,
+      ),
+      binaryPath:
+        process.env.MCP_ANTIGRAVITY_BIN ??
+        (typeof fileAntigravity.binaryPath === 'string' && fileAntigravity.binaryPath.trim()
+          ? fileAntigravity.binaryPath.trim()
+          : 'agy'),
+      defaultWorkspace:
+        typeof fileAntigravity.defaultWorkspace === 'string' &&
+        fileAntigravity.defaultWorkspace.trim()
+          ? path.resolve(expandHome(fileAntigravity.defaultWorkspace.trim()))
+          : defaultCwd,
+      defaultTimeoutSec: parseNumberEnv(
+        process.env.MCP_ANTIGRAVITY_TIMEOUT_SEC,
+        typeof fileAntigravity.defaultTimeoutSec === 'number'
+          ? fileAntigravity.defaultTimeoutSec
+          : 300,
+      ),
+      autoApprovePermissions: parseBooleanEnv(
+        process.env.MCP_ANTIGRAVITY_AUTO_APPROVE,
+        typeof fileAntigravity.autoApprovePermissions === 'boolean'
+          ? fileAntigravity.autoApprovePermissions
+          : true,
+      ),
+      sandbox: parseBooleanEnv(
+        process.env.MCP_ANTIGRAVITY_SANDBOX,
+        typeof fileAntigravity.sandbox === 'boolean' ? fileAntigravity.sandbox : false,
+      ),
+    },
     audit: {
       enabled: parseBooleanEnv(
         process.env.MCP_AUDIT_ENABLED,
@@ -782,6 +823,7 @@ export interface ConfigPatch {
     enabled?: boolean;
     presets?: AppShortcutPreset[];
   };
+  antigravity?: Partial<McpConfig['antigravity']>;
   audit?: Partial<McpConfig['audit']>;
   ui?: Partial<McpConfig['ui']>;
   tunnel?: {
@@ -958,6 +1000,13 @@ export class ConfigStore {
         ...(patch.apps?.enabled !== undefined ? { enabled: patch.apps.enabled } : {}),
         ...(patch.apps?.presets !== undefined ? { presets: patch.apps.presets } : {}),
       },
+      antigravity: {
+        ...this.current.antigravity,
+        ...patch.antigravity,
+        defaultWorkspace: patch.antigravity?.defaultWorkspace
+          ? path.resolve(expandHome(patch.antigravity.defaultWorkspace.trim()))
+          : this.current.antigravity.defaultWorkspace,
+      },
       audit: {
         ...this.current.audit,
         ...patch.audit,
@@ -1017,6 +1066,7 @@ export class ConfigStore {
       git: this.current.git,
       mysql: this.current.mysql,
       apps: this.current.apps,
+      antigravity: this.current.antigravity,
       audit: this.current.audit,
       ui: this.current.ui,
       tunnel: {
@@ -1063,6 +1113,7 @@ export class ConfigStore {
     const fileGit = (cfg.git ?? {}) as Record<string, unknown>;
     const fileMysql = (cfg.mysql ?? {}) as Record<string, unknown>;
     const fileApps = (cfg.apps ?? {}) as Record<string, unknown>;
+    const fileAntigravity = (cfg.antigravity ?? {}) as Record<string, unknown>;
     const fileAudit = (cfg.audit ?? {}) as Record<string, unknown>;
     const fileUi = (cfg.ui ?? {}) as Record<string, unknown>;
     const fileTunnel = (cfg.tunnel ?? {}) as Record<string, unknown>;
@@ -1153,6 +1204,28 @@ export class ConfigStore {
         ...(typeof fileApps.enabled === 'boolean' ? { enabled: fileApps.enabled } : {}),
         ...(parseAppPresets(fileApps.presets)
           ? { presets: parseAppPresets(fileApps.presets) }
+          : {}),
+      },
+      antigravity: {
+        ...(typeof fileAntigravity.enabled === 'boolean'
+          ? { enabled: fileAntigravity.enabled }
+          : {}),
+        ...(typeof fileAntigravity.binaryPath === 'string' && fileAntigravity.binaryPath.trim()
+          ? { binaryPath: fileAntigravity.binaryPath.trim() }
+          : {}),
+        ...(typeof fileAntigravity.defaultWorkspace === 'string' &&
+        fileAntigravity.defaultWorkspace.trim()
+          ? { defaultWorkspace: fileAntigravity.defaultWorkspace.trim() }
+          : {}),
+        ...(typeof fileAntigravity.defaultTimeoutSec === 'number' &&
+        fileAntigravity.defaultTimeoutSec >= 15
+          ? { defaultTimeoutSec: fileAntigravity.defaultTimeoutSec }
+          : {}),
+        ...(typeof fileAntigravity.autoApprovePermissions === 'boolean'
+          ? { autoApprovePermissions: fileAntigravity.autoApprovePermissions }
+          : {}),
+        ...(typeof fileAntigravity.sandbox === 'boolean'
+          ? { sandbox: fileAntigravity.sandbox }
           : {}),
       },
       audit: {

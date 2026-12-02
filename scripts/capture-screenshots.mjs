@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HELP =
-  'GeminiDesk MCP — Web 控制台截图采集脚本（零依赖，基于 Chrome DevTools 协议）\n\n用法：\n  npm run build && npm run start:ui -- --port 3100\n  node scripts/capture-screenshots.mjs [选项]\n\n选项：\n  --base-url <url>           控制台地址（默认 http://127.0.0.1:3100）\n  --out <dir>                输出目录（默认 docs/screenshots）\n  --chrome <path>            浏览器可执行文件路径（默认自动探测 Chrome / Edge / Chromium）\n  --width <n> --height <n>   桌面视口尺寸（默认 1440×900）\n  --scale <n>                设备像素比，越大越清晰（默认 2）\n  --quality <0-1>            WebP 压缩质量（默认 0.85）\n  --theme <light|dark|both>  主题（默认 both）\n  --only <a,b,c>             仅执行指定场景（overview, files, files-editor, terminal, ops-services,\n                             ops-git, ops-mysql, logs-live, logs-audit, config-mysql, config-runtime,\n                             settings-cloud, settings-tools, mobile-overview, mobile-nav）\n  --redact <from=to>         追加脱敏映射，可多次传入（默认自动处理用户名与主机名）\n  --png                      额外保留未压缩的 PNG 原图\n  --dump-text                同时导出页面可见文本（.txt），便于校对截图内容\n  -h, --help                 显示帮助';
+  'GeminiDesk MCP — Web 控制台截图采集脚本（零依赖，基于 Chrome DevTools 协议）\n\n用法：\n  npm run build && npm run start:ui -- --port 3100\n  node scripts/capture-screenshots.mjs [选项]\n\n选项：\n  --base-url <url>           控制台地址（默认 http://127.0.0.1:3100）\n  --out <dir>                输出目录（默认 docs/screenshots）\n  --chrome <path>            浏览器可执行文件路径（默认自动探测 Chrome / Edge / Chromium）\n  --width <n> --height <n>   桌面视口尺寸（默认 1440×900）\n  --scale <n>                设备像素比，越大越清晰（默认 2）\n  --quality <0-1>            WebP 压缩质量（默认 0.85）\n  --theme <light|dark|both>  主题（默认 both）\n  --only <a,b,c>             仅执行指定场景（overview, files, files-editor, terminal, ops-services,\n                             ops-git, ops-mysql, logs-live, logs-audit, config-mysql, config-runtime,\n                             settings-cloud, settings-tools, mobile-overview, mobile-nav）\n  --redact <from=to>         追加脱敏映射，可多次传入（默认自动处理用户名与主机名）\n  --png                      额外保留未压缩的 PNG 原图\n  --dump-text                同时导出页面可见文本（.txt），便于校对截图内容\n  --no-mock                  不使用内置演示数据（系统服务 / 端口列表将展示本机真实数据）\n  --mock <tool=path.json>    为指定工具注入演示数据（可多次传入，覆盖内置）\n  -h, --help                 显示帮助';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 
@@ -41,6 +41,8 @@ function parseArgs(argv) {
     redact: [],
     png: false,
     dumpText: false,
+    mock: new Map(),
+    noMock: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -96,9 +98,16 @@ function parseArgs(argv) {
       case '--dump-text':
         opts.dumpText = true;
         break;
-      case '--dump-text':
-        opts.dumpText = true;
+      case '--no-mock':
+        opts.noMock = true;
         break;
+      case '--mock': {
+        const pair = value();
+        const eq = pair.indexOf('=');
+        if (eq <= 0) throw new Error('--mock 需要 tool=path/to/data.json 形式');
+        opts.mock.set(pair.slice(0, eq), path.resolve(pair.slice(eq + 1)));
+        break;
+      }
       case '-h':
       case '--help':
         console.log(HELP);
@@ -253,16 +262,160 @@ async function connectCdp(port) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Demo datasets (privacy-safe defaults for environment-revealing tools) */
+/* ------------------------------------------------------------------ */
+const DEMO_DATASETS = {
+  services_list_system: {
+    platform: 'darwin',
+    source: 'launchctl list',
+    totalMatched: 14,
+    truncated: false,
+    services: [
+      { pid: 1, statusCode: 0, label: 'com.apple.launchd', running: true },
+      { pid: 812, statusCode: 0, label: 'com.apple.cfprefsd.xpc.agent', running: true },
+      { pid: 531, statusCode: 0, label: 'com.apple.Dock', running: true },
+      { pid: 2201, statusCode: 0, label: 'com.apple.Finder', running: true },
+      { pid: 948, statusCode: 0, label: 'com.apple.WindowServer', running: true },
+      { pid: 3310, statusCode: 0, label: 'com.openssh.sshd', running: true },
+      { pid: null, statusCode: 0, label: 'com.apple.screensharing', running: false },
+      { pid: 712, statusCode: 0, label: 'homebrew.mxcl.redis', running: true },
+      { pid: 1201, statusCode: 0, label: 'homebrew.mxcl.postgresql@16', running: true },
+      { pid: null, statusCode: 0, label: 'homebrew.mxcl.mysql', running: false },
+      { pid: 1204, statusCode: 0, label: 'homebrew.mxcl.nginx', running: true },
+      { pid: 4510, statusCode: 0, label: 'com.docker.helper', running: true },
+      { pid: null, statusCode: 0, label: 'com.cloudflare.cloudflared', running: false },
+      { pid: 8860, statusCode: 0, label: 'application.com.docker.docker', running: true },
+    ],
+  },
+  services_list_ports: {
+    totalMatched: 12,
+    truncated: false,
+    ports: [
+      {
+        command: 'node',
+        pid: 49449,
+        user: 'developer',
+        protocol: 'TCP',
+        address: '127.0.0.1:3000',
+        state: 'LISTEN',
+      },
+      {
+        command: 'redis-ser',
+        pid: 712,
+        user: 'developer',
+        protocol: 'TCP',
+        address: '127.0.0.1:6379',
+        state: 'LISTEN',
+      },
+      {
+        command: 'postgres',
+        pid: 1201,
+        user: 'developer',
+        protocol: 'TCP',
+        address: '127.0.0.1:5432',
+        state: 'LISTEN',
+      },
+      {
+        command: 'nginx',
+        pid: 1204,
+        user: 'root',
+        protocol: 'TCP',
+        address: '*:8080',
+        state: 'LISTEN',
+      },
+      {
+        command: 'com.docke',
+        pid: 4510,
+        user: 'developer',
+        protocol: 'TCP',
+        address: '127.0.0.1:2375',
+        state: 'LISTEN',
+      },
+      {
+        command: 'mysqld',
+        pid: 1532,
+        user: '_mysql',
+        protocol: 'TCP',
+        address: '*:3306',
+        state: 'LISTEN',
+      },
+      {
+        command: 'Code',
+        pid: 6620,
+        user: 'developer',
+        protocol: 'TCP',
+        address: '127.0.0.1:5173',
+        state: 'LISTEN',
+      },
+      {
+        command: 'cloudflar',
+        pid: 7011,
+        user: 'developer',
+        protocol: 'TCP',
+        address: '127.0.0.1:54321',
+        state: 'LISTEN',
+      },
+      {
+        command: 'ControlCe',
+        pid: 700,
+        user: 'developer',
+        protocol: 'TCP',
+        address: '*:7000',
+        state: 'LISTEN',
+      },
+      {
+        command: 'sharingd',
+        pid: 756,
+        user: 'developer',
+        protocol: 'TCP',
+        address: '*:50806',
+        state: 'LISTEN',
+      },
+      {
+        command: 'rapportd',
+        pid: 778,
+        user: 'developer',
+        protocol: 'UDP',
+        address: '*:3722',
+        state: '',
+      },
+      {
+        command: 'identitys',
+        pid: 695,
+        user: 'developer',
+        protocol: 'UDP',
+        address: '*:*',
+        state: '',
+      },
+    ],
+  },
+};
+
+/* ------------------------------------------------------------------ */
 /* Privacy shim (injected before any page script)                      */
 /* ------------------------------------------------------------------ */
-function buildShim(redactMap, theme) {
-  return `
+function buildShim(redactMap, theme, mockMap) {
+  // String.raw 让下方正则中的反斜杠按字面量进入页面脚本，避免双层转义
+  return String.raw`
 (() => {
   const MAP = ${JSON.stringify(redactMap)};
+  const MOCK = ${JSON.stringify(mockMap)};
   const THEME = ${JSON.stringify(theme)};
   const redact = (s) => MAP.reduce((acc, [from, to]) => acc.split(from).join(to), s);
   const unredact = (s) => MAP.reduce((acc, [from, to]) => acc.split(to).join(from), s);
   const redactable = (ct) => Boolean(ct) && (ct.includes('json') || ct.startsWith('text/'));
+  // host:port 形式的映射同时修正 JSON 中的数值型 "port" 字段（如 config.http.port）
+  const PORT_MAP = MAP.map(([from, to]) => {
+    const a = /^(.*):(\d+)$/.exec(from);
+    const b = /^(.*):(\d+)$/.exec(to);
+    return a && b && a[2] !== b[2] ? [a[2], b[2]] : null;
+  }).filter(Boolean);
+  const redactPorts = (text) =>
+    PORT_MAP.reduce(
+      (acc, [a, b]) =>
+        acc.replace(new RegExp('"port"\\s*:\\s*' + a + '\\b', 'g'), '"port":' + b),
+      text,
+    );
 
   // 流式文本（SSE）分块脱敏：末尾若刚好是敏感词前缀则先扣留，待下一块补齐
   const streamRedactor = () => {
@@ -306,7 +459,22 @@ function buildShim(redactMap, theme) {
       });
     }
     if (!redactable(ct)) return res;
-    const text = redact(await res.text());
+    let text = redact(await res.text());
+    if (ct.includes('json')) {
+      text = redactPorts(text);
+      // 演示数据：整段替换指定工具的返回值，避免截图暴露本机真实进程 / 端口环境
+      const url = input instanceof Request ? input.url : String(input);
+      const tool = /\/api\/tools\/([^/?#]+)/.exec(url)?.[1];
+      if (tool && Object.prototype.hasOwnProperty.call(MOCK, tool)) {
+        try {
+          const payload = JSON.parse(text);
+          if (payload && payload.ok) {
+            payload.data = MOCK[tool];
+            text = JSON.stringify(payload);
+          }
+        } catch {}
+      }
+    }
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
   };
 
@@ -320,8 +488,8 @@ function buildShim(redactMap, theme) {
 /* ------------------------------------------------------------------ */
 /* Page helpers                                                        */
 /* ------------------------------------------------------------------ */
-const PAGE_HELPERS = `
-function norm(s) { return (s || '').replace(/\\s+/g, ' ').trim(); }
+const PAGE_HELPERS = String.raw`
+function norm(s) { return (s || '').replace(/\s+/g, ' ').trim(); }
 window.__shot = {
   clickNav: (title) => {
     const btn = document.querySelector('aside nav[aria-label="主导航"] button[title="' + title + '"]');
@@ -474,7 +642,7 @@ const SCENARIOS = [
   {
     name: 'files-editor',
     nav: NAV.files,
-    steps: [step.row('src'), step.row('server.ts')],
+    steps: [step.row('src'), step.row('server.ts'), step.click('button', '提取代码骨架')],
     settle: 700,
   },
   {
@@ -484,7 +652,12 @@ const SCENARIOS = [
     settle: 600,
   },
   { name: 'ops-services', nav: NAV.ops, settle: 1500 },
-  { name: 'ops-git', nav: NAV.ops, steps: [step.tab('Git 快捷管理')], settle: 900 },
+  {
+    name: 'ops-git',
+    nav: NAV.ops,
+    steps: [step.tab('Git 快捷管理'), step.click('main button', '状态 (Status)')],
+    settle: 900,
+  },
   { name: 'ops-mysql', nav: NAV.ops, steps: [step.tab('MySQL 数据库')], settle: 600 },
   { name: 'logs-live', nav: NAV.logs, settle: 900 },
   { name: 'logs-audit', nav: NAV.logs, steps: [step.tab('操作审计记录')], settle: 700 },
@@ -494,7 +667,7 @@ const SCENARIOS = [
   {
     name: 'settings-tools',
     nav: NAV.settings,
-    steps: [step.tab('协议自检与工具调试')],
+    steps: [step.tab('协议自检与工具调试'), step.click('main button', '执行工具')],
     settle: 700,
   },
 ];
@@ -615,6 +788,12 @@ async function main() {
   // 先替换更长的词，避免用户名是主机名子串时被提前拆分
   redactMap.sort((a, b) => b[0].length - a[0].length);
 
+  const mockMap = {};
+  if (!opts.noMock) Object.assign(mockMap, DEMO_DATASETS);
+  for (const [tool, file] of opts.mock) {
+    mockMap[tool] = JSON.parse(fs.readFileSync(file, 'utf8'));
+  }
+
   const port = await freePort();
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'geminidesk-shots-'));
   const browser = spawn(
@@ -676,7 +855,7 @@ async function main() {
         await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: shimId });
       }
       const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-        source: buildShim(redactMap, theme === 'dark' ? 'dark' : '') + PAGE_HELPERS,
+        source: buildShim(redactMap, theme === 'dark' ? 'dark' : '', mockMap) + PAGE_HELPERS,
       });
       shimId = identifier;
       await setViewport(cdp, opts);
@@ -693,6 +872,14 @@ async function main() {
     }
 
     if (!opts.only || [...opts.only].some((n) => n.startsWith('mobile-'))) {
+      // 移动端默认使用浅色主题（与 README 画廊保持一致）
+      if (themes.includes('light')) {
+        await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: shimId });
+        const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+          source: buildShim(redactMap, 'light', mockMap) + PAGE_HELPERS,
+        });
+        shimId = identifier;
+      }
       const mobileOpts = { ...opts, width: 390, height: 844, scale: 3 };
       await setViewport(cdp, mobileOpts);
       const networkIdle = createNetworkIdleTracker(cdp);

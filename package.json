@@ -56,6 +56,7 @@
     "daemon:restart": "node dist/index.js daemon restart",
     "daemon:rebuild": "npm run build && node dist/index.js daemon restart",
     "daemon:logs": "node dist/index.js daemon logs",
+    "docs:screenshots": "node scripts/capture-screenshots.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

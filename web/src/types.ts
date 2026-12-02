@@ -62,6 +62,14 @@ export interface SanitizedConfig {
     enabled: boolean;
     presets: AppPreset[];
   };
+  antigravity?: {
+    enabled: boolean;
+    binaryPath: string;
+    defaultWorkspace: string;
+    defaultTimeoutSec: number;
+    autoApprovePermissions: boolean;
+    sandbox: boolean;
+  };
   audit: {
     enabled: boolean;
     recordReads: boolean;
@@ -168,7 +176,8 @@ export interface ToolDescriptor {
   name: string;
   title: string;
   description: string;
-  category: 'filesystem' | 'terminal' | 'services' | 'git' | 'mysql' | 'apps' | 'system';
+  category:
+    'filesystem' | 'terminal' | 'services' | 'git' | 'mysql' | 'apps' | 'antigravity' | 'system';
   auditCategory: 'read' | 'write' | 'delete' | 'exec' | 'control';
   params: ToolParamDescriptor[];
 }

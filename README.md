@@ -1,19 +1,25 @@
 <div align="center">
 
-<img src="./web/public/favicon.svg" width="88" height="88" alt="GeminiDesk MCP Logo" />
+<img src="./web/public/favicon.svg" width="96" height="96" alt="GeminiDesk MCP Logo" />
 
 # GeminiDesk MCP
 
 **专为 Gemini（网页端 / 桌面端）与通用 AI Agent 打造的跨平台本地系统管理 MCP 服务端与可视化控制台**
 
+<sub>Cross-platform local system management MCP server & visual web console for Gemini and AI agents — 54 tools, 3 transports, 7 workspaces.</sub>
+
+<br/>
+
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=000)](https://react.dev/)
-[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-54-4F46E5)](#全部-54-个-mcp-工具一览)
+[![MCP SDK](https://img.shields.io/badge/MCP_SDK-1.24-4F46E5?logo=modelcontextprotocol&logoColor=white)](https://modelcontextprotocol.io)
+[![MCP Tools](https://img.shields.io/badge/MCP%20Tools-59-4F46E5)](#全部-59-个-mcp-工具一览)
 [![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Linux-0EA5E9)](#跨平台能力对比)
 [![License](https://img.shields.io/badge/License-MIT-10B981)](./LICENSE)
+[![GitHub](https://img.shields.io/badge/Repo-LZ7TOP%2Fgeminidesk--mcp-181717?logo=github&logoColor=white)](https://github.com/LZ7TOP/geminidesk-mcp)
 
-[核心亮点](#核心亮点) · [架构概览](#系统架构) · [完整使用步骤](#完整使用步骤) · [客户端接入](#客户端接入指南) · [Web 控制台](#web-控制台-7-大工作区) · [工具清单](#全部-54-个-mcp-工具一览) · [配置与开发](#配置cli-参数与环境变量) · [常见问题](#常见问题-faq)
+[核心亮点](#核心亮点) · [控制台一览](#web-控制台-7-大工作区) · [为什么选择](#为什么选择-geminidesk-mcp) · [系统架构](#系统架构) · [快速开始](#完整使用步骤) · [客户端接入](#客户端接入指南) · [工具清单](#全部-59-个-mcp-工具一览) · [安全模型](#安全模型) · [配置](#配置cli-参数与环境变量) · [FAQ](#常见问题-faq)
 
 </div>
 
@@ -22,10 +28,100 @@
 ## 核心亮点
 
 - **专为 Gemini 与现代 AI Agent 设计**：原生兼容 **stdio**、**Streamable HTTP (`/mcp`)** 与 **Legacy SSE (`/sse` + `/messages`)** 三种 MCP 传输协议，内置 **Cloudflare HTTPS 公网隧道一键启动**与双协议自检，让网页端 Gemini 安全、低延迟地直接操作本机项目与服务。
-- **54 个开箱即用的本地系统工具**：涵盖 AI 代码大纲与精确行号编辑（21）、终端命令与环境探测（2）、系统服务/进程/端口控制（9）、Git 仓库操作（6）、MySQL 多档案查询与备份（6）、常用软件探测与自定义预设（4）、日志文件与安全审计（6）。
+- **59 个开箱即用的本地系统与 AI 联动工具**：涵盖 AI 代码大纲与精确行号编辑（21）、终端命令与环境探测（2）、系统服务 / 进程 / 端口控制（9）、Git 仓库操作（6）、MySQL 多档案查询与备份（6）、常用软件探测与自定义预设（4）、日志文件与安全审计（6），以及 **Antigravity 模型联动桥接（5）**——支持网页端 Gemini 直接指挥本机 Antigravity（`agy`）模型执行编码、重构与调试任务。
 - **macOS / Windows 10+ / Linux 全平台原生适配**：自动切换各平台底层实现（`launchctl` / `Get-Service` / `systemctl`、`lsof` / `netstat`、`zip` / PowerShell `Compress-Archive`、`brew` / `winget`），一套代码三端无缝运行。
-- **现代化 7 大工作区 Web 控制台**：基于 **React 19 + Vite 8 + Tailwind CSS 4 + xterm.js 6** 构建，提供四字精简侧边栏、交互式面包屑导航、可搜索自定义下拉框、完整不截断的操作审计详情弹窗、可视化软件配置页、多标签流式终端、`Cmd+K` 全局命令面板与三态深浅主题。
-- **开源友好与隐私防泄漏**：仓库内不含任何硬编码个人路径、账号密码或密钥；用户的 MySQL 档案、鉴权 Token 与目录白名单均在 Web 控制台可视化配置并保存在本地 `mcp-config.json`（默认已 `.gitignore`），修改后约 1 秒跨进程热重载。
+- **现代化 7 大工作区 Web 控制台**：基于 **React 19 + Vite 8 + Tailwind CSS 4 + xterm.js 6** 构建，提供四字精简侧边栏、交互式面包屑导航、可搜索自定义下拉框、完整不截断的操作审计详情弹窗、可视化软件配置页、多标签流式终端、`Cmd+K` 全局命令面板与三态深浅主题，桌面与移动端自适应。
+- **默认安全、隐私防泄漏**：`full` / `restricted` 双权限模式、路径黑白名单 + realpath 校验、危险命令正则拦截、Bearer / X-API-Key 鉴权与分类审计日志；仓库内不含任何硬编码个人路径、账号密码或密钥，用户配置仅保存在本机 `mcp-config.json`（已 `.gitignore`），修改后约 1 秒跨进程热重载。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/screenshots/overview-dark.webp" />
+  <img src="./docs/screenshots/overview.webp" alt="GeminiDesk MCP Web 控制台 · 系统总览" />
+</picture>
+
+<p align="center"><sub>系统总览：主机指标 · 一键总控中心 · 权限与能力目录 · 模块热开关 · 实时日志与近期审计（截图随 GitHub 主题自动切换深浅色）</sub></p>
+
+---
+
+## Web 控制台 7 大工作区
+
+|                                                      系统总览                                                       |                                                                           文件管理                                                                            |
+| :-----------------------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------------------------------------------------------------------------: |
+|                            <img src="./docs/screenshots/overview.webp" alt="系统总览" />                            |                                                  <img src="./docs/screenshots/files.webp" alt="文件管理" />                                                   |
+| 主机 CPU / 内存 / 磁盘指标 · 守护与公网隧道状态 · 一键启动 / 关闭步骤回显 · 模块热开关 · 项目概览与可点击的近期审计 | 跨平台目录树与面包屑 · 文件名 / 代码全文行号检索 · 在线代码编辑器与符号大纲 · 文件上传（单文件 18 MB）与下载 · 多选流式 Zip 打包 · 压缩 / 解压 · 磁盘占用分析 |
+
+|                                                                 流式终端                                                                  |                                                                      运维服务                                                                       |
+| :---------------------------------------------------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------------------------------------------------------------: |
+|                                       <img src="./docs/screenshots/terminal.webp" alt="流式终端" />                                       |                                          <img src="./docs/screenshots/ops-services.webp" alt="运维服务" />                                          |
+| 基于 `xterm.js` + SSE 的多标签实时终端 · ANSI 彩色渲染 · 按平台自适应快捷命令 · 自定义工作目录 / 超时 / Shell · 运行中随时中止 · 执行历史 | 系统守护服务与监听端口面板（支持状态筛选 / 一键启停）· Git 仓库状态 / Diff / 提交 / 同步 · MySQL 多档案 SQL 查询与结果导出 · 自定义软件预设一键执行 |
+
+|                                                                      日志审计                                                                      |                                                              软件配置                                                              |
+| :------------------------------------------------------------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------------------------------------------: |
+|                                          <img src="./docs/screenshots/logs-audit.webp" alt="日志审计" />                                           |                                 <img src="./docs/screenshots/config-mysql.webp" alt="软件配置" />                                  |
+| 实时运行日志 SSE 流（级别筛选 / 暂停 / 清空）· 操作审计统计表格与**完整不截断审计详情弹窗**（翻页与一键复制 JSON）· 本地 `.log` 文件扫描预览与清理 | 可视化管理 MySQL 多连接档案（密码脱敏）· Git 路径与本机工具探测 · 软件快捷预设增删改 · 终端 / 文件 / 审计运行参数 · 配置热更新说明 |
+
+|                                                      接入设置                                                      |                                       协议自检与工具调试                                        |
+| :----------------------------------------------------------------------------------------------------------------: | :---------------------------------------------------------------------------------------------: |
+|                        <img src="./docs/screenshots/settings-cloud.webp" alt="接入设置" />                         |              <img src="./docs/screenshots/settings-tools.webp" alt="工具调试台" />              |
+| 守护服务与 Cloudflare 隧道管理 · 双协议连通性自检 · `stdio` / HTTP 客户端配置一键导出 · 权限模式与黑白名单策略编辑 | 54 个工具在线调试台：实时中文搜索 · 参数 Schema 自动展示 · JSON 参数执行与结构化输出 · 一键复制 |
+
+全局体验细节：`Cmd+K` / `Ctrl+K` 全局命令面板、浅色 / 深色 / 跟随系统三态外观、可点击头部面包屑、全站自定义细滚动条、统一风格的可搜索下拉选择器，以及针对手机与平板的自适应抽屉导航。
+
+<details>
+<summary><b>展开查看更多界面细节（代码编辑器 · Git 面板 · 实时日志 · 运行参数 · 深色模式 · 移动端）</b></summary>
+
+<br/>
+
+|                        源码编辑器 + 符号大纲                        |                           Git 快捷管理                           |
+| :-----------------------------------------------------------------: | :--------------------------------------------------------------: |
+| <img src="./docs/screenshots/files-editor.webp" alt="源码编辑器" /> | <img src="./docs/screenshots/ops-git.webp" alt="Git 快捷管理" /> |
+|  在线编辑 · 一键提取类 / 函数 / 接口 / 标题骨架并标注精确行号区间   | 状态 / Diff / 提交历史 / Pull / 暂存提交 / Push，输出结构化 JSON |
+
+|                            实时运行日志                            |                         终端 / 文件 / 审计运行参数                          |
+| :----------------------------------------------------------------: | :-------------------------------------------------------------------------: |
+| <img src="./docs/screenshots/logs-live.webp" alt="实时运行日志" /> |   <img src="./docs/screenshots/config-runtime.webp" alt="运行参数配置" />   |
+|           SSE 实时推送 · 级别筛选 · 自动滚动 / 暂停接收            | 默认工作目录 · 命令超时 · 文件系统细粒度读写删权限与大小上限 · 审计保留策略 |
+
+**深色模式（三态外观：浅色 / 深色 / 跟随系统）**
+
+|                                 流式终端                                  |                                  实时运行日志                                  |                                    工具调试台                                     |
+| :-----------------------------------------------------------------------: | :----------------------------------------------------------------------------: | :-------------------------------------------------------------------------------: |
+| <img src="./docs/screenshots/terminal-dark.webp" alt="流式终端 · 深色" /> | <img src="./docs/screenshots/logs-live-dark.webp" alt="实时运行日志 · 深色" /> | <img src="./docs/screenshots/settings-tools-dark.webp" alt="工具调试台 · 深色" /> |
+
+**移动端自适应（抽屉导航 + 触控友好布局）**
+
+<p align="center">
+  <img src="./docs/screenshots/mobile-overview.webp" width="300" alt="移动端 · 系统总览" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="./docs/screenshots/mobile-nav.webp" width="300" alt="移动端 · 抽屉导航" />
+</p>
+
+### Antigravity 模型联动桥接（5 个）
+
+| 工具                      | 说明                                                                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `antigravity_status`      | 检测本机 `agy` CLI 路径、版本、配置策略与运行中任务数                                                                                  |
+| `antigravity_run_task`    | 指挥本机 Antigravity 模型执行编码/修改/调试任务（支持 `--print`、`--add-dir`、`--continue`、`--conversation`、自动权限及后台异步模式） |
+| `antigravity_get_task`    | 查询指定 Antigravity 任务的实时状态、耗时与完整输出                                                                                    |
+| `antigravity_list_tasks`  | 查看近期派发给 Antigravity 的任务列表与执行摘要                                                                                        |
+| `antigravity_cancel_task` | 中止正在运行中的 Antigravity 任务进程                                                                                                  |
+
+</details>
+
+> 截图由仓库自带的零依赖脚本 `scripts/capture-screenshots.mjs` 自动采集，采集时自动将本机用户名 / 主机名 / 路径脱敏并注入演示数据，详见 [开发与提交规范](#开发与提交规范)。
+
+---
+
+## 为什么选择 GeminiDesk MCP
+
+| 对比维度               | GeminiDesk MCP                                                      | 官方 filesystem MCP     | 手写 SSH / 脚本方案   | 远程云端沙箱    |
+| ---------------------- | ------------------------------------------------------------------- | ----------------------- | --------------------- | --------------- |
+| 网页端 Gemini 直连本机 | ✅ 内置 HTTPS 隧道 + 鉴权，一键启动 / 关闭                          | ❌ 仅 stdio / 本地 HTTP | ❌ 需自行搭建内网穿透 | ⚠️ 需上传代码   |
+| 工具覆盖面             | ✅ 54 个：文件 / 终端 / 服务 / 进程端口 / Git / MySQL / 日志 / 审计 | ⚠️ 以文件读写为主       | ⚠️ 按需拼装、难以复用 | ⚠️ 仅沙箱内     |
+| 可视化控制台           | ✅ 7 大工作区 + 工具调试台 + 移动端适配                             | ❌ 无                   | ❌ 无                 | ⚠️ 平台自带     |
+| 权限与审计             | ✅ full / restricted 双模式 · 黑白名单 · 危险命令拦截 · 分类审计    | ⚠️ 基础目录限制         | ❌ 需自行实现         | ⚠️ 平台托管     |
+| AI 代码导航            | ✅ 符号大纲 + 精确行号读写 / 批量编辑 / 多处替换                    | ⚠️ 基础读写             | ❌ 无                 | ⚠️ 无           |
+| 数据驻留               | ✅ 全部在本机执行，配置与日志仅存本地                               | ✅ 本机                 | ✅ 本机               | ❌ 代码需上传   |
+| 跨平台                 | ✅ macOS / Windows / Linux 自动适配                                 | ✅ 三端                 | ⚠️ 取决于脚本         | ❌ 通常仅 Linux |
 
 ---
 
@@ -75,19 +171,7 @@ flowchart LR
   Registry --> Dev
 ```
 
----
-
-## 跨平台能力对比
-
-| 能力模块           | macOS                           | Windows 10 / 11                                          | Linux                      |
-| ------------------ | ------------------------------- | -------------------------------------------------------- | -------------------------- |
-| 文件与代码行号编辑 | 完整支持（支持 `rg` 加速）      | 完整支持（兼容盘符与 `\` 路径）                          | 完整支持（支持 `rg` 加速） |
-| 终端执行与流式中止 | `zsh` / `bash` + 信号中止       | `cmd.exe` / `powershell` / `pwsh` + `taskkill /T /F`     | `bash` / `zsh` + 信号中止  |
-| 系统守护服务查询   | `launchctl list` / `print`      | PowerShell `Get-Service`                                 | `systemctl list-units`     |
-| 进程与监听端口     | `ps` + `lsof`                   | `Win32_Process` + `netstat -ano` + `tasklist`            | `ps` + `lsof`              |
-| 文件打包与解压     | `zip` / `unzip` / `tar`         | PowerShell `Compress-Archive` / `Expand-Archive` / `tar` | `zip` / `unzip` / `tar`    |
-| 公网隧道一键安装   | `brew install cloudflared`      | `winget install Cloudflare.cloudflared`                  | 手动安装 `cloudflared`     |
-| 开机后台自启守护   | 内置 `launchd` CLI 与控制台管理 | 推荐使用任务计划程序 (Task Scheduler) / PM2              | 推荐使用 `systemd`         |
+技术栈：**Node.js ≥ 20 + TypeScript**（仅依赖 `@modelcontextprotocol/sdk` 与 `zod`，零运行时重型依赖）· **React 19 + Vite 8 + Tailwind CSS 4 + xterm.js 6 + lucide-react**（控制台）。
 
 ---
 
@@ -104,21 +188,26 @@ npm install
 npm run build
 ```
 
-> 可选推荐安装：`ripgrep`（加速全文代码检索）、`git`、`mysql`/`mysqldump`、`cloudflared`（云端 HTTPS 公网隧道）。
+> 可选推荐安装：`ripgrep`（加速全文代码检索）、`git`、`mysql` / `mysqldump`、`cloudflared`（云端 HTTPS 公网隧道，控制台可一键安装）。
 
 ### 第 2 步：启动服务端与 Web 控制台
 
 ```bash
 # 推荐：同时启动 Streamable HTTP + Legacy SSE + Web 控制台
 npm run start:ui
+
+# 指定端口 / 局域网访问
+node dist/index.js --transport http --mode full --port 3000 --host 0.0.0.0
 ```
 
-启动成功后打开浏览器访问：
+启动成功后即可使用：
 
-- **Web 控制台**：`http://127.0.0.1:3000/`
-- **Streamable HTTP 端点**：`http://127.0.0.1:3000/mcp`
-- **Legacy SSE 端点**：`http://127.0.0.1:3000/sse`（消息端点 `/messages`）
-- **服务健康检查**：`GET http://127.0.0.1:3000/health`
+| 入口                | 地址                                                | 说明                                     |
+| ------------------- | --------------------------------------------------- | ---------------------------------------- |
+| **Web 控制台**      | `http://127.0.0.1:3000/`                            | 7 大工作区可视化控制台                   |
+| **Streamable HTTP** | `http://127.0.0.1:3000/mcp`                         | 现代 MCP 客户端推荐，支持有状态 / 无状态 |
+| **Legacy SSE**      | `http://127.0.0.1:3000/sse`（消息端点 `/messages`） | 兼容旧版客户端                           |
+| **健康检查**        | `GET http://127.0.0.1:3000/health`                  | 返回版本、传输端点、会话数与公网地址     |
 
 ### 第 3 步：在控制台完成个性化配置（零手写 JSON）
 
@@ -127,17 +216,18 @@ npm run start:ui
 1. **MySQL 数据库**：点击「新增连接档案」，填写本地或远程数据库的 Host、Port、用户名、密码与默认库，支持多套环境切换与密码脱敏保护。
 2. **Git 与本机工具**：设置默认仓库目录，点击「立即探测本机工具」自动确认 Git / Node / Python / Docker / ripgrep / cloudflared 状态。
 3. **软件快捷预设**：按需增删 Redis、Docker、Nginx、构建脚本等一键命令预设，控制台与 AI 均可直接调用。
-4. **终端 / 文件 / 审计**：调整默认工作目录、命令超时、文件系统读写/删除权限开关与审计日志保留天数。
+4. **终端 / 文件 / 审计**：调整默认工作目录、命令超时、文件系统读写 / 删除权限开关与审计日志保留天数。
 
 > 所有保存的配置会自动写入本机 `mcp-config.json`（已被 `.gitignore` 忽略），并在约 1 秒内热重载同步至所有运行中的进程。
 
 ### 第 4 步：接入你的 AI 客户端
 
-根据使用场景选择下方的 **网页端 Gemini** 或 **桌面端客户端** 接入方式即可开始协作。
+根据使用场景选择下方的 [网页端 Gemini](#1-网页端-gemini--云端-mcp-客户端一键公网-https-隧道) 或 [桌面端客户端](#2-gemini-desktop--本地命令型客户端stdio) 接入方式即可开始协作。
 
 ### 第 5 步：配置后台常驻（可选）
 
 - **macOS**：内置 `launchd` 开机自启守护管理（也可在 Web 控制台「接入设置」中一键操作）：
+
   ```bash
   npm run daemon:install    # 安装并立即启动后台守护
   npm run daemon:status     # 查看运行状态与 PID
@@ -145,6 +235,7 @@ npm run start:ui
   npm run daemon:logs       # 查看 stdout / stderr 日志
   npm run daemon:uninstall  # 停止并卸载守护
   ```
+
 - **Windows / Linux**：可使用 `pm2 start dist/index.js --name geminidesk-mcp -- --transport http --mode full` 或系统任务计划程序 / `systemd` 托管。
 
 ---
@@ -229,26 +320,10 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 
 ---
 
-## Web 控制台 7 大工作区
-
-| 工作区       | 核心功能                                                                                                                                                          |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **系统总览** | 主机 CPU / 内存 / 磁盘指标、守护与公网隧道状态、一键启动/关闭步骤回显、模块热开关、项目概览与可点击查看详情的近期审计                                             |
-| **文件管理** | 跨平台目录树与面包屑导航、文件名/代码全文行号检索、在线代码编辑器与符号大纲、文件上传（单文件 18 MB）与下载、多选流式 Zip 打包、压缩/解压与磁盘占用分析           |
-| **流式终端** | 基于 `xterm.js` + SSE 的多标签实时终端，支持 ANSI 色彩渲染、按平台自适应快捷命令、自定义工作目录/超时/Shell 及运行中随时中止                                      |
-| **运维服务** | 系统守护服务与监听端口面板、Git 仓库状态/Diff/提交/同步、MySQL 多档案 SQL 查询与结果导出、自定义软件预设一键执行                                                  |
-| **日志审计** | 实时运行日志 SSE 流（级别筛选、暂停与清空）、操作审计统计表格与**完整不截断审计详情弹窗**（支持上下翻页与一键复制 JSON）、本地系统/项目 `.log` 文件扫描预览与清理 |
-| **软件配置** | 可视化管理 MySQL 多连接档案、Git 路径与本机工具探测、软件快捷预设增删改、终端/文件/审计运行参数及配置文件热更新说明                                               |
-| **接入设置** | 守护服务与 Cloudflare 隧道管理、双协议连通性自检、`stdio`/`HTTP` 客户端配置一键导出、权限模式与黑白名单策略编辑、以及带实时中文搜索的 **54 工具在线调试台**       |
-
-全局体验细节：支持 `Cmd+K` / `Ctrl+K` 全局命令面板、浅色 / 深色 / 跟随系统三态外观切换、可点击头部面包屑、全站自定义细滚动条与统一风格的可搜索下拉选择器。
-
----
-
-## 全部 54 个 MCP 工具一览
+## 全部 59 个 MCP 工具一览
 
 <details>
-<summary>点击展开完整工具清单（按 7 大模块分类）</summary>
+<summary>点击展开完整工具清单（按 8 大模块分类）</summary>
 
 ### 文件系统与 AI 代码导航（21 个）
 
@@ -262,10 +337,10 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 | `fs_read_tail`        | 读取文件末尾 N 行（适合查看大日志文件）                                       |
 | `fs_patch_lines`      | 按精确 1-based 起止行号替换或删除代码行                                       |
 | `fs_multi_edit`       | 单次原子调用对同一文件应用多处字符串替换（最多 50 处）                        |
-| `fs_write_file`       | 创建新文件，或覆盖/追加写入已有文件                                           |
+| `fs_write_file`       | 创建新文件，或覆盖 / 追加写入已有文件                                         |
 | `fs_edit_file`        | 对已有文本文件执行精确字符串替换（支持单次或全部替换）                        |
-| `fs_list_directory`   | 列出目录内容、文件大小、修改时间与八进制/符号权限                             |
-| `fs_get_info`         | 获取文件/目录元数据、权限、`uid`/`gid` 与当前进程 R/W/X 可访问状态            |
+| `fs_list_directory`   | 列出目录内容、文件大小、修改时间与八进制 / 符号权限                           |
+| `fs_get_info`         | 获取文件 / 目录元数据、权限、`uid` / `gid` 与当前进程 R/W/X 可访问状态        |
 | `fs_create_directory` | 递归创建文件夹，可选指定权限模式                                              |
 | `fs_copy`             | 复制文件或递归复制整个目录                                                    |
 | `fs_move_or_rename`   | 移动或重命名文件及文件夹                                                      |
@@ -278,10 +353,10 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 
 ### 终端与系统环境（2 个）
 
-| 工具                | 说明                                                                  |
-| ------------------- | --------------------------------------------------------------------- |
-| `terminal_exec`     | 执行 Shell 命令（支持 `cwd`、自定义 `shell`、超时控制与附加环境变量） |
-| `terminal_env_info` | 获取操作系统、CPU/内存、当前用户、默认 Shell、工作目录与当前策略摘要  |
+| 工具                | 说明                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `terminal_exec`     | 执行 Shell 命令（支持 `cwd`、自定义 `shell`、超时控制与附加环境变量）                                              |
+| `terminal_env_info` | 获取操作系统、CPU / 内存（macOS / Linux 按可回收内存计算真实可用量）、当前用户、默认 Shell、工作目录与当前策略摘要 |
 
 ### 服务与进程控制（9 个）
 
@@ -299,25 +374,25 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 
 ### 日志管理与策略审计（6 个）
 
-| 工具                        | 说明                                                                  |
-| --------------------------- | --------------------------------------------------------------------- |
-| `logs_list_files`           | 扫描指定目录或系统默认日志目录中的 `.log`/`.out`/`.err`/`.jsonl` 文件 |
-| `logs_cleanup`              | 批量删除、截断清空（`truncateOnly`）或按过期天数清理日志文件          |
-| `system_get_audit_logs`     | 查看操作审计分类统计与完整记录（支持来源、分类、状态与关键字过滤）    |
-| `system_cleanup_audit_logs` | 按保留天数、分类、状态或保留最新 N 条清理审计日志                     |
-| `system_get_policy`         | 查看当前权限模式、允许/禁止路径列表及各模块开关                       |
-| `system_update_policy`      | 动态热更新运行时权限与安全策略，可选持久化保存到 `mcp-config.json`    |
+| 工具                        | 说明                                                                        |
+| --------------------------- | --------------------------------------------------------------------------- |
+| `logs_list_files`           | 扫描指定目录或系统默认日志目录中的 `.log` / `.out` / `.err` / `.jsonl` 文件 |
+| `logs_cleanup`              | 批量删除、截断清空（`truncateOnly`）或按过期天数清理日志文件                |
+| `system_get_audit_logs`     | 查看操作审计分类统计与完整记录（支持来源、分类、状态与关键字过滤）          |
+| `system_cleanup_audit_logs` | 按保留天数、分类、状态或保留最新 N 条清理审计日志                           |
+| `system_get_policy`         | 查看当前权限模式、允许 / 禁止路径列表及各模块开关                           |
+| `system_update_policy`      | 动态热更新运行时权限与安全策略，可选持久化保存到 `mcp-config.json`          |
 
 ### Git 快捷操作（6 个）
 
-| 工具         | 说明                                                   |
-| ------------ | ------------------------------------------------------ |
-| `git_status` | 查看当前分支、远端同步状态与暂存/未暂存/未跟踪文件列表 |
-| `git_log`    | 查看近期提交历史（哈希、作者、时间、提交信息）         |
-| `git_diff`   | 查看工作区或暂存区（`--cached`）代码变更               |
-| `git_branch` | 列出、创建、切换或删除 Git 分支                        |
-| `git_commit` | 暂存指定文件或全部改动并提交 Commit                    |
-| `git_sync`   | 执行远端同步操作（`pull` / `push` / `fetch`）          |
+| 工具         | 说明                                                       |
+| ------------ | ---------------------------------------------------------- |
+| `git_status` | 查看当前分支、远端同步状态与暂存 / 未暂存 / 未跟踪文件列表 |
+| `git_log`    | 查看近期提交历史（哈希、作者、时间、提交信息）             |
+| `git_diff`   | 查看工作区或暂存区（`--cached`）代码变更                   |
+| `git_branch` | 列出、创建、切换或删除 Git 分支                            |
+| `git_commit` | 暂存指定文件或全部改动并提交 Commit                        |
+| `git_sync`   | 执行远端同步操作（`pull` / `push` / `fetch`）              |
 
 ### MySQL 快捷操作（6 个）
 
@@ -332,18 +407,32 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 
 ### 常用软件探测与快捷预设（4 个）
 
-| 工具                    | 说明                                                                                                |
-| ----------------------- | --------------------------------------------------------------------------------------------------- |
-| `apps_detect_installed` | 探测本机已安装的常用开发工具（Git/MySQL/Redis/Docker/Node/Python/ripgrep/cloudflared 等）与桌面应用 |
-| `apps_list_presets`     | 查看全部或指定分类的软件快捷操作预设                                                                |
-| `apps_run_preset`       | 按预设 ID 或名称一键运行快捷操作命令                                                                |
-| `apps_save_preset`      | 新增、修改或删除自定义软件快捷操作预设，可选同步保存至 `mcp-config.json`                            |
+| 工具                    | 说明                                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `apps_detect_installed` | 探测本机已安装的常用开发工具（Git / MySQL / Redis / Docker / Node / Python / ripgrep / cloudflared 等）与桌面应用 |
+| `apps_list_presets`     | 查看全部或指定分类的软件快捷操作预设                                                                              |
+| `apps_run_preset`       | 按预设 ID 或名称一键运行快捷操作命令                                                                              |
+| `apps_save_preset`      | 新增、修改或删除自定义软件快捷操作预设，可选同步保存至 `mcp-config.json`                                          |
 
 </details>
 
 ---
 
-## 配置、CLI 参数与环境变量
+## 跨平台能力对比
+
+| 能力模块           | macOS                           | Windows 10 / 11                                          | Linux                      |
+| ------------------ | ------------------------------- | -------------------------------------------------------- | -------------------------- |
+| 文件与代码行号编辑 | 完整支持（支持 `rg` 加速）      | 完整支持（兼容盘符与 `\` 路径）                          | 完整支持（支持 `rg` 加速） |
+| 终端执行与流式中止 | `zsh` / `bash` + 信号中止       | `cmd.exe` / `powershell` / `pwsh` + `taskkill /T /F`     | `bash` / `zsh` + 信号中止  |
+| 系统守护服务查询   | `launchctl list` / `print`      | PowerShell `Get-Service`                                 | `systemctl list-units`     |
+| 进程与监听端口     | `ps` + `lsof`                   | `Win32_Process` + `netstat -ano` + `tasklist`            | `ps` + `lsof`              |
+| 文件打包与解压     | `zip` / `unzip` / `tar`         | PowerShell `Compress-Archive` / `Expand-Archive` / `tar` | `zip` / `unzip` / `tar`    |
+| 公网隧道一键安装   | `brew install cloudflared`      | `winget install Cloudflare.cloudflared`                  | 手动安装 `cloudflared`     |
+| 开机后台自启守护   | 内置 `launchd` CLI 与控制台管理 | 推荐使用任务计划程序 (Task Scheduler) / PM2              | 推荐使用 `systemd`         |
+
+---
+
+## 配置：CLI 参数与环境变量
 
 配置加载遵循四层优先级：**CLI 参数 > 环境变量 > 配置文件 (`mcp-config.json`) > 默认值**。
 
@@ -358,7 +447,7 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 | `--allow-root <dir>`                                 | 添加允许访问的根目录白名单（可多次传入）                        |
 | `--port, -p <port>` / `--host <host>`                | HTTP 监听端口（默认 `3000`）与地址（默认 `127.0.0.1`）          |
 | `--config, -c <path>`                                | 显式指定配置文件路径                                            |
-| `--manage-services` / `--no-manage-services`         | 显式开启或关闭系统服务/进程控制权限                             |
+| `--manage-services` / `--no-manage-services`         | 显式开启或关闭系统服务 / 进程控制权限                           |
 | `daemon <install\|uninstall\|status\|restart\|logs>` | 管理 macOS `launchd` 后台守护服务                               |
 
 ### 常用环境变量
@@ -370,6 +459,49 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 | 隧道与控制台 | `MCP_UI_ENABLED`、`MCP_UI_TITLE`、`MCP_UI_REQUIRE_CONFIRM`、`MCP_PUBLIC_URL`、`MCP_CLOUDFLARE_TOKEN`、`MCP_AUTO_TUNNEL`                                                                                                     |
 | 模块开关     | `MCP_FS_READ/WRITE/DELETE/CHMOD/CHOWN/MAX_READ_BYTES/MAX_WRITE_BYTES`、`MCP_TERMINAL_ENABLED/TIMEOUT_MS/MAX_OUTPUT_BYTES`、`MCP_SERVICES_ENABLED/MANAGE`、`MCP_GIT_ENABLED`、`MCP_MYSQL_ENABLED`、`MCP_APPS_ENABLED`        |
 | MySQL 与审计 | `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_DATABASE`、`MCP_AUDIT_ENABLED`、`MCP_AUDIT_RECORD_READS`、`MCP_AUDIT_MAX_ENTRIES`、`MCP_AUDIT_PERSIST`、`MCP_AUDIT_LOG_FILE`、`MCP_AUDIT_RETENTION_DAYS` |
+
+---
+
+## 安全模型
+
+| 层级         | 机制                                           | 说明                                                                                                                                                                       |
+| ------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **传输鉴权** | Bearer / X-API-Key / Query Token               | 设置 `MCP_HTTP_AUTH_TOKEN` 后，`/mcp`、`/sse` 与全部 `/api/*` 均需鉴权；比较使用 `timingSafeEqual` 防时序攻击；可通过 `MCP_HTTP_ALLOW_QUERY_TOKEN=false` 关闭 URL 参数鉴权 |
+| **权限模式** | `full` / `restricted`                          | `--mode restricted` 仅允许访问 `--allow-root` / `allowedRoots` 白名单目录，并自动启用危险命令拦截；`blockedPaths` 黑名单优先级最高                                         |
+| **路径校验** | `~` 展开 + `realpath` 解析                     | 拒绝符号链接逃逸与根目录删除（`assertSafeDeleteTarget`），所有文件工具调用前统一经 `resolveAuthorizedPath`                                                                 |
+| **命令拦截** | `terminal.blockedPatterns` / `allowedCommands` | 默认拦截 `rm -rf /`、`mkfs`、`dd of=/dev/*`、fork 炸弹、`shutdown / reboot`、Windows `Remove-Item -Recurse -Force C:\` 等；可自定义正则黑名单或仅放行白名单命令            |
+| **模块开关** | 细粒度功能开关                                 | 文件系统 read / write / delete / chmod / chown 独立控制；终端、服务、Git、MySQL、软件预设可整体关闭；`services.manage` 单独控制启停类操作                                  |
+| **审计日志** | 分类 + 来源 + 耗时                             | 每次工具调用按 read / write / delete / exec / control 分类记录来源（mcp / ui）、参数摘要、耗时与错误；内存保留 N 条 + JSONL 持久化 + 按天清理                              |
+| **公网暴露** | Cloudflare Tunnel 一键开关                     | Quick Tunnel 随机域名或 Zero Trust 固定隧道；「一键关闭」立即停止隧道、中止活跃终端并断开外部会话                                                                          |
+| **隐私保护** | 零硬编码                                       | 仓库不含个人路径 / 密码 / 密钥；`mcp-config.json` 与审计日志已 `.gitignore`；README 截图脚本自动脱敏并注入演示数据                                                         |
+
+> 公网接入三原则：**务必启用强随机 Token**（一键启动自动生成）· **按需切换 `restricted` 并把 `~/.ssh`、凭据目录加入 `blockedPaths`** · **用完即「一键关闭」**。
+
+---
+
+## REST API 速查
+
+控制台与 MCP 共用同一套工具注册表，以下 REST 端点可用于脚本化集成或自建前端（除 `/health` 外均受 Token 鉴权保护，需 `ui.enabled=true`）。
+
+| 方法          | 路径                                                                                           | 说明                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET`         | `/health`                                                                                      | 公开健康检查：版本、传输端点、会话数、公网地址、权限模式                                                       |
+| `GET`         | `/api/tools`                                                                                   | 列出 54 个工具的描述符（名称、分类、参数 Schema、默认值）                                                      |
+| `POST`        | `/api/tools/:name`                                                                             | 调用任意工具，Body 为参数 JSON，返回 `{ ok, data, durationMs }`                                                |
+| `POST`        | `/api/terminal/stream`                                                                         | 流式执行终端命令（`command` / `cwd` / `shell` / `timeoutMs`），SSE 事件：`start` → `chunk`×N → `end` / `error` |
+| `POST`        | `/api/terminal/kill`                                                                           | 按 `runId` 中止运行中的终端命令                                                                                |
+| `GET`         | `/api/logs/stream`                                                                             | 运行日志 SSE 流：首帧 `snapshot`，后续 `log`，15s 心跳；`DELETE` 清空缓冲区                                    |
+| `GET` / `PUT` | `/api/config`                                                                                  | 读取脱敏配置 / 热更新配置（Partial Patch，不落盘）                                                             |
+| `POST`        | `/api/config/save`                                                                             | 将当前配置持久化到 `mcp-config.json`                                                                           |
+| `GET`         | `/api/audit?limit&source&category&status&filter`                                               | 审计统计与记录；`POST /api/audit/cleanup`、`DELETE /api/audit` 清理                                            |
+| `POST`        | `/api/quick/start` / `/api/quick/stop`                                                         | 一键启动（可选 `ensureToken` / `startTunnel` / `runSelfTest`）与一键关闭                                       |
+| `POST`        | `/api/tunnel/start` / `stop`、`GET /api/tunnel/status`、`POST /api/tunnel/install-cloudflared` | Cloudflare 隧道管理（`mode: quick \| token`）                                                                  |
+| `GET\|POST`   | `/api/daemon/status \| install \| uninstall \| restart \| logs`                                | macOS launchd 守护管理                                                                                         |
+| `POST`        | `/api/auth/generate-token`                                                                     | 生成 `mcp_` 前缀的 40 位随机 Token，`{ save: true }` 可同时落盘                                                |
+| `POST`        | `/api/mcp/selftest`                                                                            | 对本机 `/mcp` 与 `/sse` 执行 MCP 握手与 `tools/list` 自检                                                      |
+| `GET`         | `/api/files/download?path=`、`/api/files/zip?paths=`                                           | 文件下载 / 多选流式 Zip 打包（不落盘）                                                                         |
+| `POST`        | `/api/files/upload`（multipart）、`/api/files/archive`                                         | 文件上传（单文件 ≤ 18 MB）、压缩 / 解压                                                                        |
+| `GET`         | `/api/export-client-config`                                                                    | 导出当前机器绝对路径的 stdio 命令、Claude / Cursor JSON 与 HTTP 地址                                           |
 
 ---
 
@@ -390,6 +522,22 @@ npm run build          # 构建后端 dist/ 与前端 dist/public/
 1. **`pre-commit`**：通过 `lint-staged` 对暂存文件自动执行 `prettier --write` 并重新暂存，随后运行 `npm run typecheck`。
 2. **`commit-msg`**：通过 `commitlint` 校验 Conventional Commits 格式（如 `feat(web): ...`、`fix(tunnel): ...`、`docs: ...`）。
 
+### 更新 README 截图
+
+`scripts/capture-screenshots.mjs` 是一个**零依赖**的截图采集脚本：通过本机 Chrome / Edge / Chromium 的 DevTools 协议驱动运行中的控制台，自动遍历 7 大工作区、深浅主题与移动端视口，并直接产出 README 使用的 WebP 图片。
+
+```bash
+npm run build
+node dist/index.js --transport http --mode full --port 3100 &   # 单独起一个截图用实例
+node scripts/capture-screenshots.mjs --base-url http://127.0.0.1:3100
+```
+
+脚本特性：
+
+- **自动脱敏**：把本机用户名、主机名替换为中性占位符（请求方向自动反向还原），截图前逐张校验，发现残留即以非零退出码中止；可用 `--redact from=to` 追加映射（如临时配置路径、端口）。
+- **演示数据**：系统服务 / 端口列表默认替换为开发者导向的中性数据集，避免暴露本机进程环境；`--no-mock` 关闭，`--mock tool=path.json` 自定义。
+- **灵活裁剪**：`--only overview,terminal` 仅采集指定场景，`--theme light|dark|both`、`--width/--height/--scale/--quality` 控制视口与画质，`--png` 额外保留原图，`--dump-text` 导出页面可见文本便于校对。
+
 ---
 
 ## 目录结构
@@ -405,7 +553,7 @@ npm run build          # 构建后端 dist/ 与前端 dist/public/
 │   │   ├── services.ts         # 跨平台系统服务、进程、端口与开发服务控制（9）
 │   │   ├── git.ts              # Git 状态、日志、Diff、分支、提交与同步（6）
 │   │   ├── mysql.ts            # MySQL 多档案查询、表结构查看与备份（6）
-│   │   ├── apps.ts             # 本机工具/应用探测与自定义快捷预设（4）
+│   │   ├── apps.ts             # 本机工具 / 应用探测与自定义快捷预设（4）
 │   │   ├── logs.ts             # 本地日志文件扫描与批量清理（2）
 │   │   └── system.ts           # 运行时策略热更新与操作审计日志（4）
 │   └── utils/                  # 审计持久化、代码大纲、守护服务、流式执行、实时日志、安全校验与隧道管理
@@ -418,6 +566,9 @@ npm run build          # 构建后端 dist/ 与前端 dist/public/
 │       ├── lib/                # API 封装、SSE 流消费、防抖 Hook
 │       ├── styles/app.css      # Tailwind CSS 4 主题变量与全站自定义细滚动条
 │       └── views/              # 7 大工作区视图（Overview / Files / Terminal / Ops / Logs / Config / Settings）
+├── docs/screenshots/           # README 使用的控制台截图（WebP，由脚本自动生成）
+├── scripts/
+│   └── capture-screenshots.mjs # 零依赖 CDP 截图采集脚本（自动脱敏 + 演示数据）
 ├── .husky/                     # pre-commit (lint-staged + typecheck) & commit-msg (commitlint)
 ├── .prettierrc.json            # 代码格式化规范
 ├── commitlint.config.mjs       # Conventional Commits 校验配置
@@ -435,14 +586,18 @@ npm run build          # 构建后端 dist/ 与前端 dist/public/
 - **公网隧道连接出现 `HTTP 530` 或 `429`？**
   - `530` 通常表示本地服务未运行或 Quick Tunnel 重启后分配了新的随机 `*.trycloudflare.com` 域名，需将新地址更新到客户端；频繁重启 Quick Tunnel 触发 `429` 时等待 1-2 分钟重试，或配置 Cloudflare Zero Trust 固定隧道 Token。
 - **使用 `nvm` / `fnm` 时桌面端 `stdio` 启动报 `node: command not found`？**
-  - 桌面端 GUI 进程不会加载 shell profile，请在配置中使用 `which node`（macOS/Linux）或 `where node`（Windows）输出的绝对路径，或直接从控制台「接入设置」一键复制。
+  - 桌面端 GUI 进程不会加载 shell profile，请在配置中使用 `which node`（macOS / Linux）或 `where node`（Windows）输出的绝对路径，或直接从控制台「接入设置」一键复制。
 - **开启公网访问如何保障安全？**
   1. 务必启用强随机 `MCP_HTTP_AUTH_TOKEN`（一键启动会自动生成）；
   2. 按需切换为 `--mode restricted`，配置 `allowedRoots` 白名单并将 `~/.ssh`、凭据目录加入 `blockedPaths`；
   3. 用完临时隧道后点击「一键关闭」及时停用公网入口并清理外部会话。
+- **修改了 `mcp-config.json` 需要重启服务吗？**
+  - 不需要。服务每秒轮询配置文件变更，保存后约 1 秒内自动热重载并同步到所有运行中的 stdio / HTTP 进程，权限模式、黑白名单、模块开关与鉴权 Token 均即时生效；仅监听端口与地址需重启进程。
+- **控制台「内存占用」在 macOS 上看起来偏高？**
+  - 已按 `vm_stat` 的 free + inactive + speculative 页计算真实可回收内存，Linux 读取 `/proc/meminfo` 的 `MemAvailable`；数值与活动监视器的「已使用内存」口径一致。
 
 ---
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE) © GeminiDesk MCP Contributors

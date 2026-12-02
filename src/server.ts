@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ConfigStore } from './config.js';
+import { registerAntigravityTools } from './tools/antigravity.js';
 import { registerAppTools } from './tools/apps.js';
 import { registerFilesystemTools } from './tools/filesystem.js';
 import { registerGitTools } from './tools/git.js';
@@ -31,6 +32,7 @@ export function createMcpServerBundle(configStore: ConfigStore, audit: AuditLogg
   registerGitTools(server, registry, configStore);
   registerMysqlTools(server, registry, configStore);
   registerAppTools(server, registry, configStore);
+  registerAntigravityTools(server, registry, configStore);
 
   return { server, registry };
 }
