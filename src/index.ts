@@ -1415,7 +1415,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             .join(' ');
           const stdioConfig = {
             mcpServers: {
-              'local-system-mcp': {
+              'geminidesk-mcp': {
                 command: nodeExe,
                 args: cmdArgs,
               },
@@ -1425,7 +1425,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           const cloudGemini = buildCloudGeminiInfo(cfg, tunnelManager);
           const httpConfig = {
             mcpServers: {
-              'local-system-mcp': {
+              'geminidesk-mcp': {
                 url: cloudGemini.streamableUrl,
                 ...(cfg.http.authToken
                   ? { headers: { Authorization: `Bearer ${cfg.http.authToken}` } }

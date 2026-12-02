@@ -1,6 +1,8 @@
-# local-system-mcp
+# GeminiDesk MCP (`geminidesk-mcp`)
 
-一个面向 AI Agent、桌面客户端与云端网页 MCP 客户端的高性能本地系统管理 **MCP（Model Context Protocol）服务端**。基于 TypeScript 与官方 `@modelcontextprotocol/sdk` 构建，同时支持 **stdio**、**Streamable HTTP (`/mcp`)** 与 **Legacy SSE (`/sse` + `/messages`)** 三种传输协议，并内置基于 React + Vite + xterm.js 的 **Web 可视化控制台**。
+**专为 Gemini（网页端 / 桌面端）与通用 AI Agent 打造的跨平台本地系统管理 MCP（Model Context Protocol）服务端与可视化控制台。**
+
+基于 TypeScript 与官方 `@modelcontextprotocol/sdk` 构建，全面支持 **macOS / Windows 10+ / Linux**，原生提供 **stdio**、**Streamable HTTP (`/mcp`)** 与 **Legacy SSE (`/sse` + `/messages`)** 三协议，并内置基于 React 19 + Vite 8 + Tailwind CSS 4 + xterm.js 6 的 **7 大工作区 Web 控制台**与一键 Cloudflare HTTPS 公网隧道，让云端 Gemini 安全、高效地直接协作管理你的本机代码、终端、服务与数据库。
 
 ---
 
@@ -11,9 +13,9 @@
   - **完整文件与系统权限控制**：涵盖目录列表、元数据/R-W-X 权限探测、递归创建、复制、移动重命名、删除、`chmod` / `chown` 与磁盘占用统计。
   - **终端与系统运维**：支持带超时和输出上限控制的 Shell 命令执行（`terminal_exec`）、系统环境探测（`terminal_env_info`），以及系统守护服务（macOS `launchctl` / Linux `systemctl`）、监听端口（`lsof`）、运行进程（`ps`）和 Homebrew / Docker 服务控制。
   - **Git · MySQL · 常用软件快捷预设**：内置 Git 状态/日志/Diff/分支/提交/同步工具、MySQL 多档案库表查询与 `mysqldump` 备份工具、本机 CLI/桌面应用探测以及可持久化的自定义命令预设。
-- **现代化 Web 可视化控制台（6 大工作区）**：
+- **现代化 Web 可视化控制台（7 大工作区）**：
   - 基于 **React 19 + TypeScript + Vite 8 + Tailwind CSS 4 + xterm.js 6** 构建，打包输出至 `dist/public` 并由服务端直接托管。
-  - 提供 **总览与一键总控**、**文件与代码**、**流式终端**、**运维与数据库**（服务与端口 / Git / MySQL / 快捷预设）、**日志与审计**（实时运行日志 / 审计记录 / 本地日志文件清理）、**接入与设置**（云端接入与隧道 / 权限策略 / 工具在线调试）6 大工作区。
+  - 提供 **系统总览**、**文件管理**、**流式终端**、**运维服务**（服务与端口 / Git / MySQL / 快捷预设）、**日志审计**（实时运行日志 / 完整审计详情弹窗 / 本地日志文件清理）、**软件配置**（可视化配置 MySQL 档案、Git、本机工具探测、快捷预设与运行参数）、**接入设置**（云端接入与隧道 / 权限策略 / 全中文工具调试台）7 大工作区。
   - 支持 **全局一键启动 / 一键关闭**、`Cmd+K` / `Ctrl+K` 全局命令面板、浅色 / 深色 / 跟随系统三态主题切换、文件上传下载与流式 Zip 打包、以及基于 SSE + `xterm.js` 的多标签流式终端。
 - **云端 MCP / 网页端 Gemini 完整服务化**：
   - 同时提供 **Streamable HTTP (`/mcp`)** 与 **Legacy SSE (`/sse` + `/messages`)** 双协议，支持 `Authorization: Bearer <token>`、`X-API-Key`、`?token=` 三种鉴权方式，并兼容 `/.well-known/*` 探针响应。
@@ -52,7 +54,7 @@
 
 ```bash
 git clone <your-repo-url>
-cd local-system-mcp
+cd geminidesk-mcp
 npm install
 npm run build
 ```
@@ -113,7 +115,7 @@ npm run daemon:uninstall  # 停止并卸载守护服务
 适用于 Gemini Desktop 或其他支持单行启动命令的本地客户端（若使用 `nvm` / `fnm`，请通过 `which node` 获取绝对路径）：
 
 ```text
-/path/to/node /path/to/local-system-mcp/dist/index.js --transport stdio --mode full
+/path/to/node /path/to/geminidesk-mcp/dist/index.js --transport stdio --mode full
 ```
 
 > 提示：启动 Web 控制台后，可在 **「接入与设置」** 中直接一键复制当前机器真实路径的 `stdio` / `HTTP` 配置。
@@ -125,9 +127,9 @@ npm run daemon:uninstall  # 停止并卸载守护服务
 ```json
 {
   "mcpServers": {
-    "local-system-mcp": {
+    "geminidesk-mcp": {
       "command": "/path/to/node",
-      "args": ["/path/to/local-system-mcp/dist/index.js", "--transport", "stdio", "--mode", "full"]
+      "args": ["/path/to/geminidesk-mcp/dist/index.js", "--transport", "stdio", "--mode", "full"]
     }
   }
 }
@@ -138,10 +140,10 @@ npm run daemon:uninstall  # 停止并卸载守护服务
 ```json
 {
   "mcpServers": {
-    "local-system-mcp": {
+    "geminidesk-mcp": {
       "command": "/path/to/node",
       "args": [
-        "/path/to/local-system-mcp/dist/index.js",
+        "/path/to/geminidesk-mcp/dist/index.js",
         "--transport",
         "stdio",
         "--mode",
@@ -165,7 +167,7 @@ MCP_HTTP_AUTH_TOKEN=your-secret-token node dist/index.js --transport http --port
 ```json
 {
   "mcpServers": {
-    "local-system-mcp": {
+    "geminidesk-mcp": {
       "url": "http://127.0.0.1:3000/mcp",
       "headers": {
         "Authorization": "Bearer your-secret-token"

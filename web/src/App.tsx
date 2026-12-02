@@ -333,7 +333,9 @@ export function App() {
           {!sidebarCollapsed && (
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                {config?.ui?.title || 'Local System MCP'}
+                {!config?.ui?.title || config.ui.title === 'Local System MCP 控制台'
+                  ? 'GeminiDesk MCP'
+                  : config.ui.title}
               </div>
               <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                 {envInfo ? `${envInfo.hostname} · ${envInfo.user.username}` : '本地连接中'}

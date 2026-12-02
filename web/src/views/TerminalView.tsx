@@ -65,7 +65,7 @@ export function TerminalView({
       runId: null,
       meta: '就绪',
       buffer:
-        '\x1b[36m[Local System MCP]\x1b[0m 流式终端已就绪（xterm.js 渲染），支持 ANSI 彩色与实时中止。\r\n',
+        '\x1b[36m[GeminiDesk MCP]\x1b[0m 流式终端已就绪（xterm.js 渲染），支持 ANSI 彩色与实时中止。\r\n',
       history: [],
     },
   ]);

@@ -539,16 +539,17 @@ export function OverviewView({
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Local System MCP
+                GeminiDesk MCP
               </h3>
               <Badge tone="info">v1.2.0</Badge>
               <Badge tone="ok">{toolCount} 个 MCP 工具</Badge>
               <Badge tone="neutral">macOS / Windows / Linux</Badge>
             </div>
             <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              面向 AI Agent 与本地/云端客户端的高性能系统管理 MCP 服务端，原生支持 stdio、Streamable
-              HTTP (/mcp) 与 Legacy SSE (/sse)
-              三协议，提供代码行号检索编辑、流式终端、系统服务与端口、Git、MySQL、软件预设、公网隧道与操作审计。
+              专为 Gemini 网页端与桌面端 AI Agent 打造的跨平台本地系统管理 MCP
+              服务端与可视化工作台。原生兼容 stdio、Streamable HTTP (/mcp) 与 Legacy SSE (/sse)
+              三协议，内置 Cloudflare HTTPS 公网隧道一键接入、AI
+              代码大纲与精确行号编辑、流式终端、系统服务与端口监控、Git / MySQL 运维及完整操作审计。
             </p>
           </div>
         </div>

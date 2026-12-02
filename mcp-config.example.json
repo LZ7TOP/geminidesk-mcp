@@ -51,7 +51,7 @@
   },
   "ui": {
     "enabled": true,
-    "title": "Local System MCP 控制台",
+    "title": "GeminiDesk MCP",
     "requireConfirm": false
   },
   "tunnel": {

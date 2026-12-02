@@ -707,7 +707,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
         process.env.MCP_UI_TITLE ??
         (typeof fileUi.title === 'string' && fileUi.title.trim().length > 0
           ? fileUi.title
-          : 'Local System MCP 控制台'),
+          : 'GeminiDesk MCP'),
       requireConfirm: parseBooleanEnv(
         process.env.MCP_UI_REQUIRE_CONFIRM,
         typeof fileUi.requireConfirm === 'boolean' ? fileUi.requireConfirm : false,

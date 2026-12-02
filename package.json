@@ -1,20 +1,24 @@
 {
-  "name": "local-system-mcp",
+  "name": "geminidesk-mcp",
   "version": "1.2.0",
-  "description": "Local filesystem, AI code navigation, terminal, system services, and log management MCP server with built-in Web Console",
+  "description": "GeminiDesk MCP — Cross-platform local system management MCP server & visual Web Console built for Gemini and AI agents",
   "license": "MIT",
   "keywords": [
+    "gemini",
+    "gemini-mcp",
     "mcp",
     "model-context-protocol",
     "filesystem",
     "terminal",
     "system-services",
     "web-console",
+    "cross-platform",
     "ai-tools"
   ],
   "type": "module",
   "main": "dist/index.js",
   "bin": {
+    "geminidesk-mcp": "dist/index.js",
     "local-system-mcp": "dist/index.js"
   },
   "files": [
