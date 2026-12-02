@@ -30,6 +30,7 @@ import {
   resolveAuthorizedPath,
 } from './utils/security.js';
 import { TunnelManager } from './utils/tunnel.js';
+import { applyProjectUpdate, checkProjectUpdate } from './utils/updater.js';
 
 const MAX_JSON_BODY_BYTES = 24 * 1024 * 1024;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -910,6 +911,67 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               ok: false,
               error: err instanceof Error ? err.message : String(err),
             });
+          }
+          return;
+        }
+
+        // Project Update Check & One-Click Update
+        if (req.method === 'GET' && url.pathname === '/api/update/check') {
+          try {
+            const update = await checkProjectUpdate(cfg.git.binaryPath);
+            sendJson(res, 200, { ok: true, update });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/update/apply') {
+          const startedAt = Date.now();
+          const body = ((await readJsonBody(req)) ?? {}) as {
+            installDeps?: boolean;
+            restartDaemon?: boolean;
+          };
+          try {
+            const result = await applyProjectUpdate({
+              gitBin: cfg.git.binaryPath,
+              installDeps: body.installDeps !== false,
+            });
+            let willRestartDaemon = false;
+            if (result.ok && body.restartDaemon) {
+              const daemon = await getDaemonStatus();
+              if (daemon.supported && daemon.installed) {
+                willRestartDaemon = true;
+              }
+            }
+            audit.record({
+              source: 'ui',
+              category: 'control',
+              action: 'project.update',
+              args: {
+                previousCommit: result.previousCommit,
+                currentCommit: result.currentCommit,
+                willRestartDaemon,
+              },
+              success: result.ok,
+              durationMs: Date.now() - startedAt,
+              error: result.error,
+            });
+            sendJson(res, result.ok ? 200 : 400, {
+              ...result,
+              willRestartDaemon,
+            });
+            if (willRestartDaemon) {
+              setTimeout(() => {
+                void restartDaemon().catch(() => {});
+              }, 600);
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            sendJson(res, 400, { ok: false, error: msg });
           }
           return;
         }

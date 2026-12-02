@@ -455,4 +455,60 @@ export function registerAntigravityTools(
       }
     },
   );
+
+  registry.register(
+    server,
+    {
+      name: 'antigravity_update',
+      title: 'Update Antigravity CLI',
+      description:
+        '检查并一键更新本机 Antigravity CLI (agy update)，返回更新前后版本号与输出日志。',
+      category: 'antigravity',
+      auditCategory: 'control',
+      inputSchema: {},
+    },
+    async () => {
+      try {
+        const config = configStore.get();
+        assertFeatureEnabled(config.antigravity.enabled, 'antigravity');
+        const binPath = resolveAgyExecutable(config.antigravity.binaryPath);
+
+        const beforeRes = await runProcess(binPath, ['--version'], {
+          timeoutMs: 5000,
+          maxOutputBytes: 4096,
+        }).catch(() => null);
+        const versionBefore =
+          beforeRes && beforeRes.exitCode === 0
+            ? (beforeRes.stdout || beforeRes.stderr).trim().split(/\r?\n/)[0] || null
+            : null;
+
+        const updateRes = await runProcess(binPath, ['update'], {
+          timeoutMs: 120_000,
+          maxOutputBytes: 512 * 1024,
+        });
+
+        const afterRes = await runProcess(binPath, ['--version'], {
+          timeoutMs: 5000,
+          maxOutputBytes: 4096,
+        }).catch(() => null);
+        const versionAfter =
+          afterRes && afterRes.exitCode === 0
+            ? (afterRes.stdout || afterRes.stderr).trim().split(/\r?\n/)[0] || null
+            : null;
+
+        return formatJsonResult({
+          ok: updateRes.exitCode === 0,
+          binaryPath: binPath,
+          versionBefore,
+          versionAfter,
+          updated: Boolean(versionBefore && versionAfter && versionBefore !== versionAfter),
+          exitCode: updateRes.exitCode,
+          stdout: updateRes.stdout.trim(),
+          stderr: updateRes.stderr.trim() || undefined,
+        });
+      } catch (error) {
+        return formatErrorResult(error);
+      }
+    },
+  );
 }

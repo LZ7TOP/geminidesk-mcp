@@ -285,4 +285,5 @@ export interface EnvInfo {
   };
 }
 
-export type ViewKey = 'overview' | 'files' | 'terminal' | 'ops' | 'logs' | 'config' | 'settings';
+export type ViewKey =
+  'overview' | 'files' | 'terminal' | 'antigravity' | 'ops' | 'logs' | 'config' | 'settings';
