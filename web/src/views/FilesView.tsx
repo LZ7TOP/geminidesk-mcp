@@ -525,7 +525,7 @@ export function FilesView({
               type="text"
               value={pathInput}
               onChange={(e) => setPathInput(e.target.value)}
-              placeholder="输入目录路径，如 ~/WorkCode"
+              placeholder="输入目录路径，如 ~/projects 或 C:\workspace"
               className={`${inputCls} min-w-0 flex-1 font-mono`}
             />
             <button type="submit" className={btnSecondary}>

@@ -1,7 +1,7 @@
 {
   "transport": "http",
   "accessMode": "full",
-  "allowedRoots": ["~/WorkCode", "~/Documents"],
+  "allowedRoots": ["~"],
   "blockedPaths": [],
   "allowRuntimeConfigUpdate": true,
   "filesystem": {
@@ -17,7 +17,7 @@
     "enabled": true,
     "timeoutMs": 60000,
     "maxOutputBytes": 1048576,
-    "defaultCwd": "~/WorkCode",
+    "defaultCwd": "~",
     "blockedPatterns": [],
     "allowedCommands": []
   },
@@ -28,42 +28,18 @@
   "git": {
     "enabled": true,
     "binaryPath": "git",
-    "defaultRepoPath": "~/WorkCode"
+    "defaultRepoPath": "~"
   },
   "mysql": {
     "enabled": true,
     "binaryPath": "mysql",
     "mysqldumpPath": "mysqldump",
-    "defaultProfile": "local",
-    "profiles": [
-      {
-        "name": "local",
-        "host": "127.0.0.1",
-        "port": 3306,
-        "user": "root",
-        "password": "",
-        "database": ""
-      }
-    ]
+    "defaultProfile": "",
+    "profiles": []
   },
   "apps": {
     "enabled": true,
-    "presets": [
-      {
-        "id": "redis-ping",
-        "name": "Redis Ping & DB Size",
-        "category": "Redis",
-        "description": "检查本地 Redis 连通性及当前 Key 总数",
-        "command": "redis-cli ping && redis-cli dbsize"
-      },
-      {
-        "id": "docker-ps",
-        "name": "Docker 容器列表",
-        "category": "Docker",
-        "description": "查看全部 Docker 容器状态",
-        "command": "docker ps -a"
-      }
-    ]
+    "presets": []
   },
   "audit": {
     "enabled": true,

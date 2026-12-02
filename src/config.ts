@@ -536,21 +536,28 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
       ? fileAudit.logFilePath
       : defaultLogFile);
 
-  const defaultMysqlProfiles: MysqlProfile[] = [
-    {
-      name: 'local',
-      host: process.env.MYSQL_HOST ?? '127.0.0.1',
-      port: parseNumberEnv(process.env.MYSQL_PORT, 3306),
-      user: process.env.MYSQL_USER ?? 'root',
-      password: process.env.MYSQL_PASSWORD ?? '',
-      database: process.env.MYSQL_DATABASE || undefined,
-    },
-  ];
+  const hasMysqlEnv = Boolean(
+    process.env.MYSQL_HOST ||
+    process.env.MYSQL_PORT ||
+    process.env.MYSQL_USER ||
+    process.env.MYSQL_PASSWORD ||
+    process.env.MYSQL_DATABASE,
+  );
+  const defaultMysqlProfiles: MysqlProfile[] = hasMysqlEnv
+    ? [
+        {
+          name: 'local',
+          host: process.env.MYSQL_HOST ?? '127.0.0.1',
+          port: parseNumberEnv(process.env.MYSQL_PORT, 3306),
+          user: process.env.MYSQL_USER ?? 'root',
+          password: process.env.MYSQL_PASSWORD ?? '',
+          database: process.env.MYSQL_DATABASE || undefined,
+        },
+      ]
+    : [];
   const parsedMysqlProfiles = parseMysqlProfiles(fileMysql.profiles);
   const mysqlProfiles =
-    parsedMysqlProfiles && parsedMysqlProfiles.length > 0
-      ? parsedMysqlProfiles
-      : defaultMysqlProfiles;
+    parsedMysqlProfiles !== undefined ? parsedMysqlProfiles : defaultMysqlProfiles;
 
   const parsedAppPresets = parseAppPresets(fileApps.presets);
 
@@ -658,7 +665,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
       defaultProfile:
         typeof fileMysql.defaultProfile === 'string' && fileMysql.defaultProfile.trim()
           ? fileMysql.defaultProfile.trim()
-          : mysqlProfiles[0].name,
+          : (mysqlProfiles[0]?.name ?? ''),
       profiles: mysqlProfiles,
     },
     apps: {

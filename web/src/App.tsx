@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Server,
   Settings,
+  SlidersHorizontal,
   Sun,
   SunMoon,
   Terminal,
@@ -51,6 +52,7 @@ import { FilesView } from './views/FilesView';
 import { TerminalView } from './views/TerminalView';
 import { OpsView } from './views/OpsView';
 import { LogsView } from './views/LogsView';
+import { ConfigView } from './views/ConfigView';
 import { SettingsView } from './views/SettingsView';
 
 const NAV_ITEMS: Array<{
@@ -63,6 +65,7 @@ const NAV_ITEMS: Array<{
   { key: 'terminal', label: '流式终端', icon: Terminal },
   { key: 'ops', label: '运维与数据库', icon: Server },
   { key: 'logs', label: '日志与审计', icon: FileText },
+  { key: 'config', label: '软件与环境配置', icon: SlidersHorizontal },
   { key: 'settings', label: '接入与设置', icon: Settings },
 ];
 
@@ -530,6 +533,9 @@ export function App() {
               onClearLiveLogs={handleClearLiveLogs}
               notify={notify}
             />
+          )}
+          {view === 'config' && (
+            <ConfigView config={config} onConfigUpdated={setConfig} notify={notify} />
           )}
           {view === 'settings' && (
             <SettingsView

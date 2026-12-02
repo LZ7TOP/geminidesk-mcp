@@ -448,7 +448,7 @@ export function OpsView({
                 type="text"
                 value={repoPath}
                 onChange={(e) => setRepoPath(e.target.value)}
-                placeholder="例如 ~/WorkCode/Study/MCP"
+                placeholder="例如 ~/projects/my-repo"
                 className={`${inputCls} font-mono`}
               />
             </label>
