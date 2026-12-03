@@ -20,6 +20,7 @@ import { AntigravityPage } from './pages/antigravity';
 import { OpsPage } from './pages/ops';
 import { LogsPage } from './pages/logs';
 import { ConfigPage } from './pages/config';
+import { SecurityPage } from './pages/security';
 import { SettingsPage } from './pages/settings';
 
 export function App() {
@@ -164,6 +165,9 @@ export function App() {
           )}
           {view === 'config' && (
             <ConfigPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
+          )}
+          {view === 'security' && (
+            <SecurityPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
           )}
           {view === 'settings' && (
             <SettingsPage

@@ -1,6 +1,6 @@
 import type { SanitizedConfig, ToolDescriptor } from '../../types';
 
-export type SettingsTab = 'cloud' | 'policy' | 'tools';
+export type SettingsTab = 'cloud' | 'tools';
 
 export const TOOL_CATEGORY_LABELS: Record<ToolDescriptor['category'], string> = {
   filesystem: '文件',

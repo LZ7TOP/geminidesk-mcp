@@ -44,6 +44,13 @@ import {
   resolveAuthorizedPath,
 } from './utils/security.js';
 import { TunnelManager } from './utils/tunnel.js';
+import {
+  classifyRequestChannel,
+  detectRequestAuthMode,
+  extractMcpActionFromBody,
+  maskQueryString,
+  TrafficMonitor,
+} from './utils/trafficMonitor.js';
 import { ConsoleAuthManager, extractRpId } from './utils/consoleAuth.js';
 import { OAuthManager } from './utils/oauth.js';
 import { applyProjectUpdate, checkProjectUpdate } from './utils/updater.js';
@@ -589,6 +596,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
     const c = configStore.get();
     return tunnelManager.getStatus().publicUrl || c.tunnel.customPublicUrl || null;
   });
+  const trafficMonitor = new TrafficMonitor();
   const activeTerminalRuns = new Map<string, StreamCommandHandle>();
   const sessions = new Map<
     string,
@@ -609,12 +617,14 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
     let closed = 0;
     for (const [sid, s] of sessions.entries()) {
       sessions.delete(sid);
+      trafficMonitor.removeMcpSession(sid);
       closed += 1;
       await s.transport.close().catch(() => {});
       await s.closeServer().catch(() => {});
     }
     for (const [sid, s] of sseSessions.entries()) {
       sseSessions.delete(sid);
+      trafficMonitor.removeMcpSession(sid);
       closed += 1;
       await s.transport.close().catch(() => {});
       await s.closeServer().catch(() => {});
@@ -624,6 +634,9 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
 
   const httpServer = http.createServer(async (req, res) => {
     const cfg = configStore.get();
+    const reqStartedMs = Date.now();
+    let reqMcpMethod: string | null = null;
+    let reqSessionId: string | null = null;
     try {
       applySecurityHeaders(res);
       applyCorsHeaders(req, res, cfg.http.corsOrigins);
@@ -636,6 +649,63 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
       const isLoopback = isDirectLocalLoopback(req);
       const clientIp = getClientIp(req);
+
+      const isStaticNoise =
+        url.pathname.startsWith('/assets/') ||
+        /\.(?:svg|png|ico|webp|jpg|jpeg|css|js|woff2?)$/i.test(url.pathname) ||
+        (req.method === 'GET' && url.pathname === '/api/sessions');
+
+      if (!isStaticNoise) {
+        const hdrSid = req.headers['mcp-session-id'];
+        reqSessionId =
+          (Array.isArray(hdrSid) ? hdrSid[0] : hdrSid) || url.searchParams.get('sessionId') || null;
+
+        if (url.pathname.startsWith('/api/') || url.pathname === '/' || url.pathname === '/ui') {
+          const consoleSess = consoleAuth.verifySessionRequest(req);
+          const consoleId = trafficMonitor.touchConsoleUser({
+            req,
+            url,
+            clientIp,
+            isLoopback,
+            authLabel: consoleSess ? '已登录用户' : isLoopback ? '本机控制台' : undefined,
+            expiresAtMs: consoleSess?.exp ? consoleSess.exp * 1000 : undefined,
+          });
+          if (!reqSessionId) reqSessionId = consoleId;
+        }
+
+        res.on('finish', () => {
+          const ua = Array.isArray(req.headers['user-agent'])
+            ? req.headers['user-agent'].join(', ')
+            : (req.headers['user-agent'] ?? '');
+          const origin = Array.isArray(req.headers.origin)
+            ? req.headers.origin.join(', ')
+            : (req.headers.origin ?? '');
+          const referer = Array.isArray(req.headers.referer)
+            ? req.headers.referer.join(', ')
+            : (req.headers.referer ?? '');
+          const host = Array.isArray(req.headers.host)
+            ? req.headers.host.join(', ')
+            : (req.headers.host ?? '');
+          trafficMonitor.recordRequest({
+            timestamp: new Date(reqStartedMs).toISOString(),
+            method: req.method || 'GET',
+            path: url.pathname,
+            query: maskQueryString(url),
+            channel: classifyRequestChannel(url.pathname, cfg.http.path),
+            clientIp,
+            isLoopback,
+            userAgent: ua,
+            origin,
+            referer,
+            host,
+            sessionId: reqSessionId,
+            authMode: detectRequestAuthMode(req, url, isLoopback),
+            mcpMethod: reqMcpMethod,
+            statusCode: res.statusCode || 200,
+            durationMs: Date.now() - reqStartedMs,
+          });
+        });
+      }
 
       if (!isIpAllowed(clientIp, cfg.http.allowedIps, isLoopback)) {
         runtimeLogger.warn(
@@ -2188,6 +2258,61 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           return;
         }
 
+        // Active online sessions & real-time HTTP/MCP request monitor
+        if (req.method === 'GET' && url.pathname === '/api/sessions') {
+          const channel = url.searchParams.get('channel') ?? undefined;
+          const q = url.searchParams.get('q') ?? undefined;
+          const limit = Number(url.searchParams.get('limit') ?? '150');
+          const snapshot = trafficMonitor.getSnapshot({
+            channel: channel && channel.trim() ? channel.trim() : undefined,
+            q: q && q.trim() ? q.trim() : undefined,
+            limit: Number.isFinite(limit) ? limit : 150,
+          });
+          sendJson(res, 200, { ok: true, ...snapshot });
+          return;
+        }
+
+        if (req.method === 'DELETE' && url.pathname === '/api/sessions/requests') {
+          const cleared = trafficMonitor.clearRequests();
+          sendJson(res, 200, { ok: true, cleared });
+          return;
+        }
+
+        if (req.method === 'DELETE' && url.pathname.startsWith('/api/sessions/')) {
+          const parts = url.pathname.slice('/api/sessions/'.length).split('/');
+          const kind = parts[0];
+          const targetId = decodeURIComponent(parts.slice(1).join('/'));
+          if (kind === 'mcp-http') {
+            const existing = sessions.get(targetId);
+            sessions.delete(targetId);
+            trafficMonitor.removeMcpSession(targetId);
+            if (existing) {
+              await existing.transport.close().catch(() => {});
+              await existing.closeServer().catch(() => {});
+            }
+            sendJson(res, 200, { ok: true, terminated: Boolean(existing) });
+            return;
+          }
+          if (kind === 'mcp-sse') {
+            const existing = sseSessions.get(targetId);
+            sseSessions.delete(targetId);
+            trafficMonitor.removeMcpSession(targetId);
+            if (existing) {
+              await existing.transport.close().catch(() => {});
+              await existing.closeServer().catch(() => {});
+            }
+            sendJson(res, 200, { ok: true, terminated: Boolean(existing) });
+            return;
+          }
+          if (kind === 'console') {
+            const removed = trafficMonitor.removeConsoleUser(targetId);
+            sendJson(res, 200, { ok: true, terminated: removed });
+            return;
+          }
+          sendJson(res, 400, { ok: false, error: `Unknown session kind: ${kind}` });
+          return;
+        }
+
         // Live runtime logs SSE stream & reset
         if (req.method === 'GET' && url.pathname === '/api/logs/stream') {
           const limit = Number(url.searchParams.get('limit') ?? '200');
@@ -2672,12 +2797,23 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           if (sseClosed) return;
           sseClosed = true;
           sseSessions.delete(sseTransport.sessionId);
+          trafficMonitor.removeMcpSession(sseTransport.sessionId);
           sseTransport.onclose = undefined;
           server.close().catch(() => {});
         };
         sseSessions.set(sseTransport.sessionId, {
           transport: sseTransport,
           closeServer: () => server.close(),
+        });
+        reqSessionId = sseTransport.sessionId;
+        trafficMonitor.registerMcpSession({
+          id: sseTransport.sessionId,
+          kind: 'mcp-sse',
+          req,
+          url,
+          clientIp,
+          isLoopback,
+          lastMcpAction: 'sse:connect',
         });
 
         sseTransport.onclose = cleanupSse;
@@ -2702,6 +2838,10 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           return;
         }
         const parsedBody = await readJsonBody(req);
+        const mcpMeta = extractMcpActionFromBody(parsedBody);
+        reqMcpMethod = mcpMeta.mcpMethod;
+        reqSessionId = sessionId;
+        trafficMonitor.touchMcpSession(sessionId, req, url, mcpMeta);
         await existing.transport.handlePostMessage(req, res, parsedBody);
         return;
       }
@@ -2728,6 +2868,8 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           return;
         }
         const body = await readJsonBody(req);
+        const mcpMeta = extractMcpActionFromBody(body);
+        reqMcpMethod = mcpMeta.mcpMethod;
         const { server } = createMcpServerBundle(configStore, audit);
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: undefined,
@@ -2746,6 +2888,8 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
 
       if (req.method === 'POST') {
         const body = await readJsonBody(req);
+        const mcpMeta = extractMcpActionFromBody(body);
+        reqMcpMethod = mcpMeta.mcpMethod;
 
         if (sessionId) {
           const existing = sessions.get(sessionId);
@@ -2753,6 +2897,8 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             sendJsonRpcError(res, 404, -32001, 'Session not found');
             return;
           }
+          reqSessionId = sessionId;
+          trafficMonitor.touchMcpSession(sessionId, req, url, mcpMeta);
           await existing.transport.handleRequest(req, res, body);
           return;
         }
@@ -2771,9 +2917,21 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           onsessioninitialized: (newSessionId) => {
+            reqSessionId = newSessionId;
             sessions.set(newSessionId, {
               transport,
               closeServer: () => server.close(),
+            });
+            trafficMonitor.registerMcpSession({
+              id: newSessionId,
+              kind: 'mcp-http',
+              req,
+              url,
+              clientIp,
+              isLoopback,
+              clientName: mcpMeta.clientName,
+              clientVersion: mcpMeta.clientVersion,
+              lastMcpAction: mcpMeta.mcpMethod || 'initialize',
             });
           },
         });
@@ -2785,6 +2943,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           const sid = transport.sessionId;
           if (sid) {
             sessions.delete(sid);
+            trafficMonitor.removeMcpSession(sid);
           }
           transport.onclose = undefined;
           server.close().catch(() => {});
@@ -2804,6 +2963,12 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         if (!existing) {
           sendJsonRpcError(res, 404, -32001, 'Session not found');
           return;
+        }
+        reqSessionId = sessionId;
+        if (req.method === 'DELETE') {
+          trafficMonitor.removeMcpSession(sessionId);
+        } else {
+          trafficMonitor.touchMcpSession(sessionId, req, url, { mcpMethod: 'stream:get' });
         }
         await existing.transport.handleRequest(req, res);
         return;

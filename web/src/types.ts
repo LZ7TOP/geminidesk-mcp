@@ -334,4 +334,12 @@ export interface EnvInfo {
 }
 
 export type ViewKey =
-  'overview' | 'files' | 'terminal' | 'antigravity' | 'ops' | 'logs' | 'config' | 'settings';
+  | 'overview'
+  | 'files'
+  | 'terminal'
+  | 'antigravity'
+  | 'ops'
+  | 'logs'
+  | 'config'
+  | 'security'
+  | 'settings';

@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   Server,
   Settings,
+  Shield,
   SlidersHorizontal,
   Terminal,
 } from 'lucide-react';
@@ -26,5 +27,6 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'ops', label: '运维服务', group: '运维工具', icon: Server },
   { key: 'logs', label: '日志审计', group: '运维工具', icon: FileText },
   { key: 'config', label: '软件配置', group: '系统配置', icon: SlidersHorizontal },
+  { key: 'security', label: '安全策略', group: '系统配置', icon: Shield },
   { key: 'settings', label: '接入设置', group: '系统配置', icon: Settings },
 ];
