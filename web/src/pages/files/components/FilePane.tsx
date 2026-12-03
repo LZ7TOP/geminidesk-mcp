@@ -202,8 +202,8 @@ export function FilePane({
   );
 
   return (
-    <div className="grid gap-4 lg:grid-cols-12">
-      <Card className={`lg:col-span-3 ${styles.paneHeight} flex flex-col overflow-hidden`}>
+    <div className={`grid gap-4 lg:grid-cols-12 ${styles.paneGrid}`}>
+      <Card className={`lg:col-span-3 ${styles.paneCard} flex flex-col overflow-hidden`}>
         <SectionHeader
           title="子目录速览"
           icon={<Folder className="h-3.5 w-3.5" />}
@@ -237,7 +237,7 @@ export function FilePane({
         </div>
       </Card>
 
-      <Card className={`lg:col-span-9 flex flex-col ${styles.paneHeight} overflow-hidden`}>
+      <Card className={`lg:col-span-9 ${styles.paneCard} flex flex-col overflow-hidden`}>
         <SectionHeader
           title={`目录内容 (${sortedEntries.length} 项${listTruncated ? '，已达显示上限' : ''})`}
           icon={<Folder className="h-3.5 w-3.5" />}
@@ -257,7 +257,7 @@ export function FilePane({
           data={sortedEntries}
           rowKey={(item) => item.path}
           emptyText="当前目录为空"
-          maxHeightClassName="flex-1"
+          maxHeightClassName="flex-1 min-h-0"
           compact
         />
       </Card>

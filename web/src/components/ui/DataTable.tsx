@@ -55,7 +55,7 @@ export function DataTable<T>({
   const tdPad = compact ? 'px-3 py-2' : 'px-3.5 py-2.5';
 
   return (
-    <div className={`table-scroll ${maxHeightClassName} ${wrapperClassName}`}>
+    <div className={`table-scroll min-h-0 ${maxHeightClassName} ${wrapperClassName}`}>
       <table
         className={`sticky-table w-full text-left text-xs ${className}`}
         style={minTableWidth ? { minWidth: minTableWidth } : undefined}

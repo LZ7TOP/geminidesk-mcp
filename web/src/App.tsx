@@ -120,11 +120,19 @@ export function App() {
           className={
             view === 'antigravity'
               ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-2.5 sm:p-3.5'
-              : 'flex-1 overflow-auto p-5 sm:p-7'
+              : view === 'files'
+                ? 'flex min-h-0 flex-1 flex-col overflow-auto lg:overflow-hidden p-4 sm:p-6'
+                : 'flex-1 overflow-auto p-5 sm:p-7'
           }
         >
           <div
-            className={view === 'antigravity' ? 'flex min-h-0 flex-1 flex-col' : 'ui-page-shell'}
+            className={
+              view === 'antigravity'
+                ? 'flex min-h-0 flex-1 flex-col'
+                : view === 'files'
+                  ? 'ui-page-shell min-h-0 flex-1 lg:overflow-hidden'
+                  : 'ui-page-shell'
+            }
           >
             {view === 'overview' && (
               <OverviewPage
