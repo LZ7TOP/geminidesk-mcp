@@ -5,5 +5,5 @@
 }
 
 .paneHeight {
-  height: 540px;
+  height: clamp(420px, calc(100dvh - 300px), 680px);
 }

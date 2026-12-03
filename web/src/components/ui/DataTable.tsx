@@ -70,11 +70,13 @@ export function DataTable<T>({
                   : col.fixed === 'left'
                     ? 'dt-sticky-left'
                     : '';
+              const effectiveWidth =
+                col.width ?? (col.fixed === 'right' ? col.minWidth : undefined);
               return (
                 <th
                   key={col.key}
                   style={{
-                    width: col.width,
+                    width: effectiveWidth,
                     minWidth: col.minWidth,
                   }}
                   className={`${thPad} whitespace-nowrap select-none ${align} ${stickyCls} ${col.className || ''} ${col.headerClassName || ''}`}
@@ -117,11 +119,13 @@ export function DataTable<T>({
                       : col.fixed === 'left'
                         ? 'dt-sticky-left'
                         : '';
+                  const effectiveWidth =
+                    col.width ?? (col.fixed === 'right' ? col.minWidth : undefined);
                   return (
                     <td
                       key={col.key}
                       style={{
-                        width: col.width,
+                        width: effectiveWidth,
                         minWidth: col.minWidth,
                       }}
                       className={`${tdPad} ${align} ${stickyCls} ${col.className || ''} ${col.cellClassName || ''}`}

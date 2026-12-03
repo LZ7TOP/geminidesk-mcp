@@ -6,7 +6,8 @@ import {
   btnPrimary,
   btnSecondary,
   Card,
-  inputCls,
+  Checkbox,
+  FormInput,
   Select,
 } from '../../../components/ui';
 
@@ -63,11 +64,11 @@ export function FileToolbar({
         <nav className="flex flex-wrap items-center gap-1 text-xs" aria-label="路径导航">
           {breadcrumbs.map((b, idx) => (
             <React.Fragment key={b.path}>
-              {idx > 0 && <span className="text-slate-400">/</span>}
+              {idx > 0 && <span className="text-[var(--text-muted)]">/</span>}
               <button
                 type="button"
                 onClick={() => onNavigate(b.path)}
-                className="rounded-lg px-1.5 py-0.5 font-mono text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="rounded-lg px-1.5 py-0.5 font-mono text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-main)] transition-colors cursor-pointer"
               >
                 {b.label}
               </button>
@@ -127,12 +128,13 @@ export function FileToolbar({
           }}
           className="flex items-center gap-2 lg:col-span-6"
         >
-          <input
-            type="text"
+          <FormInput
+            kind="text"
+            mono
             value={pathInput}
-            onChange={(e) => onPathInputChange(e.target.value)}
+            onValueChange={onPathInputChange}
             placeholder="输入目录路径，如 ~/projects 或 C:\workspace"
-            className={`${inputCls} min-w-0 flex-1 font-mono`}
+            className="min-w-0 flex-1"
           />
           <button type="submit" className={btnSecondary}>
             跳转
@@ -150,12 +152,12 @@ export function FileToolbar({
               { value: 'content', label: '代码行号' },
             ]}
           />
-          <input
-            type="search"
+          <FormInput
+            kind="search"
             value={searchQuery}
-            onChange={(e) => onSearchQueryChange(e.target.value)}
+            onValueChange={onSearchQueryChange}
             placeholder={searchMode === 'name' ? '搜索文件 glob，如 *.ts' : '全文检索关键字或正则'}
-            className={`${inputCls} min-w-0 flex-1`}
+            className="min-w-0 flex-1"
           />
           <button type="submit" className={btnPrimary}>
             <Search className="h-3.5 w-3.5" />
@@ -176,21 +178,18 @@ export function FileToolbar({
               key={root}
               type="button"
               onClick={() => onNavigate(root)}
-              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 font-mono text-[11px] hover:border-indigo-400 cursor-pointer"
+              className="rounded-full border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-3 py-1 font-mono text-[11px] text-[var(--text-secondary)] hover:border-[#0071e3] hover:text-[#0071e3] transition-colors cursor-pointer"
             >
               {root}
             </button>
           ))}
         </div>
-        <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={showHidden}
-            onChange={(e) => onToggleShowHidden(e.target.checked)}
-            className="rounded"
-          />
-          <span>显示隐藏文件</span>
-        </label>
+        <Checkbox
+          variant="pill"
+          checked={showHidden}
+          onChange={onToggleShowHidden}
+          label="显示隐藏文件"
+        />
       </div>
     </Card>
   );

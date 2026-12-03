@@ -155,7 +155,8 @@ export function FilePane({
         title: '操作',
         align: 'right',
         fixed: 'right',
-        minWidth: 112,
+        width: 116,
+        minWidth: 116,
         cellClassName: 'whitespace-nowrap',
         render: (item) => (
           <div className="inline-flex items-center justify-end gap-1">
@@ -202,14 +203,18 @@ export function FilePane({
 
   return (
     <div className="grid gap-4 lg:grid-cols-12">
-      <Card className={`p-4 lg:col-span-3 ${styles.paneHeight} flex flex-col`}>
-        <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[var(--border-subtle)]">
-          <span className="text-xs font-semibold text-[var(--text-main)]">子目录速览</span>
-          <button type="button" onClick={onRefresh} className={btnGhost} aria-label="刷新目录">
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-        <div className="flex-1 overflow-auto space-y-1 text-xs">
+      <Card className={`lg:col-span-3 ${styles.paneHeight} flex flex-col overflow-hidden`}>
+        <SectionHeader
+          title="子目录速览"
+          icon={<Folder className="h-3.5 w-3.5" />}
+          tone="amber"
+          actions={
+            <IconActionButton label="刷新目录" onClick={onRefresh}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </IconActionButton>
+          }
+        />
+        <div className="flex-1 overflow-auto p-3 space-y-1 text-xs">
           <button
             type="button"
             onClick={onGoParent}
