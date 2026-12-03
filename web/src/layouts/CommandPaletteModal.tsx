@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ViewKey } from '../types';
-import { Badge, inputCls, ModalDialog } from '../components/ui';
+import { Badge, FormInput, ModalDialog } from '../components/ui';
 import { NAV_ITEMS } from './nav';
 
 export interface CommandPaletteModalProps {
@@ -53,15 +53,14 @@ export function CommandPaletteModal({
       widthClass="w-[min(92vw,520px)]"
     >
       <div className="space-y-3">
-        <input
-          type="search"
+        <FormInput
+          kind="search"
           autoFocus
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onValueChange={setQuery}
           placeholder="搜索视图或一键操作..."
-          className={inputCls}
         />
-        <div className="max-h-72 overflow-auto divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="max-h-72 overflow-auto divide-y divide-[var(--border-subtle)]">
           {results.map((item) => (
             <button
               key={item.label}
@@ -71,9 +70,9 @@ export function CommandPaletteModal({
                 onClose();
                 setQuery('');
               }}
-              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-xs hover:bg-[var(--surface-subtle)] rounded-xl cursor-pointer transition-colors"
             >
-              <span className="font-medium text-slate-800 dark:text-slate-200">{item.label}</span>
+              <span className="font-medium text-[var(--text-main)]">{item.label}</span>
               <Badge>{item.hint}</Badge>
             </button>
           ))}

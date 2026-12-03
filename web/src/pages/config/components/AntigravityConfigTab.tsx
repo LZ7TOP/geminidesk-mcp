@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bot, Save } from 'lucide-react';
 import type { SanitizedConfig } from '../../../types';
-import { Button, Card, inputCls } from '../../../components/ui';
+import { Button, Card, Checkbox, FormInput, IconTile, Switch } from '../../../components/ui';
 import type { ConfigApplyFn } from '../types';
 
 export interface AntigravityConfigTabProps {
@@ -29,79 +29,67 @@ export function AntigravityConfigTab({ config, saving, applyAndSave }: Antigravi
   }, [config]);
 
   return (
-    <Card className="p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold flex items-center gap-2">
-            <Bot className="h-4 w-4 text-indigo-500" />
-            <span>Antigravity CLI 联动配置</span>
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            配置本机 agy CLI 路径、默认工作区与自动权限策略，供网页端 Gemini 指挥 Antigravity
-            模型执行和修改代码。
-          </p>
+    <Card className="p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <IconTile tone="purple" size="md" variant="solid">
+            <Bot className="h-4 w-4" />
+          </IconTile>
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--text-main)]">
+              Antigravity CLI 联动配置
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              配置本机 agy CLI 路径、默认工作区与自动权限策略，供网页端 Gemini 指挥 Antigravity
+              模型执行和修改代码。
+            </p>
+          </div>
         </div>
-        <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
-          <input
-            type="checkbox"
-            checked={agyEnabled}
-            onChange={(e) => setAgyEnabled(e.target.checked)}
-          />
-          <span>启用 Antigravity 联动</span>
-        </label>
+        <Switch checked={agyEnabled} onChange={setAgyEnabled} label="启用 Antigravity 联动" />
       </div>
 
-      <div className="grid gap-3 md:grid-cols-3 text-xs">
-        <label className="space-y-1">
-          <span className="text-slate-500 dark:text-slate-400">agy 可执行路径</span>
-          <input
-            type="text"
-            value={agyBin}
-            onChange={(e) => setAgyBin(e.target.value)}
-            placeholder="agy（自动探测 ~/.local/bin/agy）"
-            className={`${inputCls} font-mono`}
-          />
-        </label>
-        <label className="space-y-1">
-          <span className="text-slate-500 dark:text-slate-400">默认代码工作区</span>
-          <input
-            type="text"
-            value={agyWorkspace}
-            onChange={(e) => setAgyWorkspace(e.target.value)}
-            placeholder="留空使用终端默认目录"
-            className={`${inputCls} font-mono`}
-          />
-        </label>
-        <label className="space-y-1">
-          <span className="text-slate-500 dark:text-slate-400">默认超时时间 (秒)</span>
-          <input
-            type="number"
-            min={15}
-            max={1800}
-            value={agyTimeoutSec}
-            onChange={(e) => setAgyTimeoutSec(e.target.value)}
-            className={`${inputCls} font-mono`}
-          />
-        </label>
+      <div className="grid gap-3.5 md:grid-cols-3">
+        <FormInput
+          kind="text"
+          mono
+          label="agy 可执行路径"
+          value={agyBin}
+          onValueChange={setAgyBin}
+          placeholder="agy（自动探测 ~/.local/bin/agy）"
+        />
+        <FormInput
+          kind="text"
+          mono
+          label="默认代码工作区"
+          value={agyWorkspace}
+          onValueChange={setAgyWorkspace}
+          placeholder="留空使用终端默认目录"
+        />
+        <FormInput
+          kind="number"
+          label="默认超时时间 (秒)"
+          min={15}
+          max={1800}
+          value={agyTimeoutSec}
+          onValueChange={setAgyTimeoutSec}
+        />
       </div>
 
-      <div className="flex flex-wrap gap-5 text-xs text-slate-600 dark:text-slate-300">
-        <label className="inline-flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={agyAutoApprove}
-            onChange={(e) => setAgyAutoApprove(e.target.checked)}
-          />
-          <span>自动批准工具权限（--dangerously-skip-permissions，无头模式推荐开启）</span>
-        </label>
-        <label className="inline-flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={agySandbox}
-            onChange={(e) => setAgySandbox(e.target.checked)}
-          />
-          <span>启用终端受限沙箱（--sandbox）</span>
-        </label>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        <Checkbox
+          variant="card"
+          checked={agyAutoApprove}
+          onChange={setAgyAutoApprove}
+          label="自动批准工具权限"
+          description="--dangerously-skip-permissions，无头模式推荐开启"
+        />
+        <Checkbox
+          variant="card"
+          checked={agySandbox}
+          onChange={setAgySandbox}
+          label="启用终端受限沙箱"
+          description="启用 --sandbox 限制子进程操作范围"
+        />
       </div>
 
       <div className="flex justify-end">

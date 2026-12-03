@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
-import { Check, Copy, Eye, EyeOff, KeyRound, Loader2, Sparkles } from 'lucide-react';
-import { btnPrimary, btnSecondary, inputCls, ModalDialog } from '../components/ui';
+import { Check, Copy, KeyRound, Loader2, Sparkles } from 'lucide-react';
+import {
+  btnPrimary,
+  btnSecondary,
+  FormInput,
+  IconActionButton,
+  ModalDialog,
+} from '../components/ui';
 
 export interface AuthModalProps {
   open: boolean;
@@ -23,7 +29,6 @@ export function AuthModal({
   onSubmit,
   onGenerateToken,
 }: AuthModalProps) {
-  const [reveal, setReveal] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -49,48 +54,37 @@ export function AuthModal({
           e.preventDefault();
           onSubmit();
         }}
-        className="space-y-3.5"
+        className="space-y-4"
       >
-        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+        <p className="text-xs leading-relaxed text-[var(--text-muted)]">
           {hasAuthToken
             ? '服务端已启用 HTTP Token 鉴权。请输入与 mcp-config.json 一致的密钥，或在本机直接点击「一键生成」重置并自动保存新密钥：'
             : '请输入现有 Bearer Token，或在本机点击「一键生成」自动创建并保存安全鉴权密钥：'}
         </p>
 
-        <div className="flex items-center gap-1.5">
-          <div className="relative flex-1">
-            <input
-              type={reveal ? 'text' : 'password'}
-              autoFocus
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              placeholder="输入或一键生成 Bearer Token"
-              className={`${inputCls} pr-16 font-mono`}
-            />
-            <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => setReveal((r) => !r)}
-                title={reveal ? '隐藏密钥' : '显示密钥'}
-                className="rounded-md p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                {reveal ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopy()}
+        <div className="flex items-center gap-2">
+          <FormInput
+            kind="password"
+            mono
+            autoFocus
+            value={value}
+            onValueChange={onChange}
+            placeholder="输入或一键生成 Bearer Token"
+            className="flex-1"
+            suffix={
+              <IconActionButton
+                label="复制 Token"
                 disabled={!value.trim()}
-                title="复制 Token"
-                className="rounded-md p-1 text-slate-400 hover:text-slate-600 disabled:opacity-40 dark:hover:text-slate-200"
+                onClick={() => void handleCopy()}
               >
                 {copied ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  <Check className="h-3.5 w-3.5 text-[#34c759]" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
-              </button>
-            </div>
-          </div>
+              </IconActionButton>
+            }
+          />
 
           {onGenerateToken && (
             <button
@@ -103,7 +97,7 @@ export function AuthModal({
               {generatingToken ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+                <Sparkles className="h-3.5 w-3.5 text-[#0071e3] dark:text-[#64b5ff]" />
               )}
               <span>{generatingToken ? '生成中...' : '一键生成'}</span>
             </button>
@@ -111,7 +105,7 @@ export function AuthModal({
         </div>
 
         <div className="flex items-center justify-between gap-2 pt-1">
-          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
             <KeyRound className="h-3 w-3" />
             <span>仅本机回环地址可直接免密重置 Token</span>
           </span>

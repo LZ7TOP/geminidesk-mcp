@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, inputCls, ModalDialog } from '../../../components/ui';
+import { Button, Checkbox, FormInput, ModalDialog } from '../../../components/ui';
 import type { MysqlProfileDraft } from '../types';
 
 export interface MysqlProfileModalProps {
@@ -36,84 +36,69 @@ export function MysqlProfileModal({
         </>
       }
     >
-      <form id="mysql-profile-form" onSubmit={onSubmit} className="space-y-3 text-xs">
-        <label className="block space-y-1">
-          <span>档案名称 *</span>
-          <input
-            type="text"
-            value={draft.name}
-            onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))}
-            placeholder="如 local / dev / staging"
-            className={`${inputCls} font-mono`}
-            required
+      <form id="mysql-profile-form" onSubmit={onSubmit} className="space-y-3.5">
+        <FormInput
+          kind="text"
+          mono
+          required
+          label="档案名称"
+          value={draft.name}
+          onValueChange={(v) => onChange((d) => ({ ...d, name: v }))}
+          placeholder="如 local / dev / staging"
+        />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <FormInput
+            kind="text"
+            mono
+            label="主机地址 Host"
+            value={draft.host}
+            onValueChange={(v) => onChange((d) => ({ ...d, host: v }))}
+            placeholder="127.0.0.1"
+            className="sm:col-span-2"
           />
-        </label>
-        <div className="grid gap-2.5 sm:grid-cols-3">
-          <label className="sm:col-span-2 space-y-1">
-            <span>主机地址 Host</span>
-            <input
-              type="text"
-              value={draft.host}
-              onChange={(e) => onChange((d) => ({ ...d, host: e.target.value }))}
-              placeholder="127.0.0.1"
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-          <label className="space-y-1">
-            <span>端口 Port</span>
-            <input
-              type="number"
-              value={draft.port}
-              onChange={(e) => onChange((d) => ({ ...d, port: e.target.value }))}
-              placeholder="3306"
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-        </div>
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span>用户名 User</span>
-            <input
-              type="text"
-              value={draft.user}
-              onChange={(e) => onChange((d) => ({ ...d, user: e.target.value }))}
-              placeholder="root"
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-          <label className="space-y-1">
-            <span>默认数据库（可选）</span>
-            <input
-              type="text"
-              value={draft.database}
-              onChange={(e) => onChange((d) => ({ ...d, database: e.target.value }))}
-              placeholder="留空不限定"
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-        </div>
-        <label className="block space-y-1">
-          <span>密码 Password{draft.hasPassword ? '（留空保持原密码不变）' : ''}</span>
-          <input
-            type="password"
-            value={draft.password}
-            disabled={draft.clearPassword}
-            onChange={(e) => onChange((d) => ({ ...d, password: e.target.value }))}
-            placeholder={draft.hasPassword ? '••••••••（留空不修改）' : '可选'}
-            className={`${inputCls} font-mono`}
+          <FormInput
+            kind="number"
+            label="端口 Port"
+            value={draft.port}
+            onValueChange={(v) => onChange((d) => ({ ...d, port: v }))}
+            placeholder="3306"
           />
-        </label>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FormInput
+            kind="text"
+            mono
+            label="用户名 User"
+            value={draft.user}
+            onValueChange={(v) => onChange((d) => ({ ...d, user: v }))}
+            placeholder="root"
+          />
+          <FormInput
+            kind="text"
+            mono
+            label="默认数据库（可选）"
+            value={draft.database}
+            onValueChange={(v) => onChange((d) => ({ ...d, database: v }))}
+            placeholder="留空不限定"
+          />
+        </div>
+        <FormInput
+          kind="password"
+          mono
+          label={`密码 Password${draft.hasPassword ? '（留空保持原密码不变）' : ''}`}
+          value={draft.password}
+          disabled={draft.clearPassword}
+          onValueChange={(v) => onChange((d) => ({ ...d, password: v }))}
+          placeholder={draft.hasPassword ? '••••••••（留空不修改）' : '可选'}
+        />
         {draft.hasPassword && (
-          <label className="inline-flex items-center gap-2 text-xs text-slate-500 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={draft.clearPassword}
-              onChange={(e) =>
-                onChange((d) => ({ ...d, clearPassword: e.target.checked, password: '' }))
-              }
-            />
-            <span>清空已有密码</span>
-          </label>
+          <Checkbox
+            checked={draft.clearPassword}
+            onChange={(checked) =>
+              onChange((d) => ({ ...d, clearPassword: checked, password: '' }))
+            }
+            label="清空已有密码"
+          />
         )}
       </form>
     </ModalDialog>

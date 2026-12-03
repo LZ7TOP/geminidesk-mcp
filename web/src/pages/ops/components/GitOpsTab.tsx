@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { GitBranch } from 'lucide-react';
 import { callTool } from '../../../lib/api';
 import type { SanitizedConfig } from '../../../types';
-import { btnPrimary, btnSecondary, Card, inputCls } from '../../../components/ui';
+import { btnPrimary, btnSecondary, Card, FormInput, IconTile } from '../../../components/ui';
 
 export interface GitOpsTabProps {
   config: SanitizedConfig | null;
@@ -37,21 +37,21 @@ export function GitOpsTab({ config, notify }: GitOpsTabProps) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-12">
-      <Card className="p-4 lg:col-span-5 space-y-3">
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <GitBranch className="h-4 w-4 text-indigo-500" />
+      <Card className="p-5 lg:col-span-5 space-y-3.5">
+        <div className="flex items-center gap-2.5 text-sm font-semibold text-[var(--text-main)]">
+          <IconTile tone="amber" size="sm" variant="solid">
+            <GitBranch className="h-3.5 w-3.5" />
+          </IconTile>
           <span>Git 仓库操作</span>
         </div>
-        <label className="block space-y-1 text-xs">
-          <span className="text-slate-500">仓库目录路径</span>
-          <input
-            type="text"
-            value={repoPath}
-            onChange={(e) => setRepoPath(e.target.value)}
-            placeholder="例如 ~/projects/my-repo"
-            className={`${inputCls} font-mono`}
-          />
-        </label>
+        <FormInput
+          kind="text"
+          mono
+          label="仓库目录路径"
+          value={repoPath}
+          onValueChange={setRepoPath}
+          placeholder="例如 ~/projects/my-repo"
+        />
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -82,13 +82,13 @@ export function GitOpsTab({ config, notify }: GitOpsTabProps) {
             Pull 拉取
           </button>
         </div>
-        <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
-          <input
-            type="text"
+        <div className="border-t border-[var(--border-subtle)] pt-3.5 space-y-2.5">
+          <FormInput
+            kind="text"
+            label="提交信息"
             value={commitMsg}
-            onChange={(e) => setCommitMsg(e.target.value)}
+            onValueChange={setCommitMsg}
             placeholder="输入提交信息（Commit Message）"
-            className={inputCls}
           />
           <div className="flex gap-2">
             <button

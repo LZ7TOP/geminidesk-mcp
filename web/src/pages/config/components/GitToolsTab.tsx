@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Cpu, GitBranch, RefreshCw, Save, XCircle } from 'lucide-react';
 import { callTool } from '../../../lib/api';
 import type { SanitizedConfig } from '../../../types';
-import { Badge, Button, Card, inputCls } from '../../../components/ui';
+import { Badge, Button, Card, FormInput, IconTile, Switch } from '../../../components/ui';
 import type { ConfigApplyFn, DetectedCliTool } from '../types';
 
 export interface GitToolsTabProps {
@@ -46,42 +46,33 @@ export function GitToolsTab({ config, saving, applyAndSave, notify }: GitToolsTa
 
   return (
     <div className="space-y-4">
-      <Card className="p-4 space-y-4">
+      <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <GitBranch className="h-4 w-4 text-orange-500" />
-            <h3 className="text-sm font-semibold">Git 仓库与可执行路径</h3>
+          <div className="flex items-center gap-2.5">
+            <IconTile tone="amber" size="sm" variant="solid">
+              <GitBranch className="h-3.5 w-3.5" />
+            </IconTile>
+            <h3 className="text-sm font-semibold text-[var(--text-main)]">Git 仓库与可执行路径</h3>
           </div>
-          <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
-            <input
-              type="checkbox"
-              checked={gitEnabled}
-              onChange={(e) => setGitEnabled(e.target.checked)}
-            />
-            <span>启用 Git 工具</span>
-          </label>
+          <Switch checked={gitEnabled} onChange={setGitEnabled} label="启用 Git 工具" />
         </div>
-        <div className="grid gap-3 md:grid-cols-2 text-xs">
-          <label className="space-y-1">
-            <span className="text-slate-500 dark:text-slate-400">git 可执行路径</span>
-            <input
-              type="text"
-              value={gitBin}
-              onChange={(e) => setGitBin(e.target.value)}
-              placeholder="留空自动探测（如 git）"
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-slate-500 dark:text-slate-400">默认仓库路径</span>
-            <input
-              type="text"
-              value={gitDefaultRepo}
-              onChange={(e) => setGitDefaultRepo(e.target.value)}
-              placeholder="例如 ~/projects/my-repo 或 C:\workspace"
-              className={`${inputCls} font-mono`}
-            />
-          </label>
+        <div className="grid gap-3.5 md:grid-cols-2">
+          <FormInput
+            kind="text"
+            mono
+            label="git 可执行路径"
+            value={gitBin}
+            onValueChange={setGitBin}
+            placeholder="留空自动探测（如 git）"
+          />
+          <FormInput
+            kind="text"
+            mono
+            label="默认仓库路径"
+            value={gitDefaultRepo}
+            onValueChange={setGitDefaultRepo}
+            placeholder="例如 ~/projects/my-repo 或 C:\workspace"
+          />
         </div>
         <div className="flex justify-end">
           <Button
@@ -106,17 +97,19 @@ export function GitToolsTab({ config, saving, applyAndSave, notify }: GitToolsTa
         </div>
       </Card>
 
-      <Card className="p-4 space-y-3">
+      <Card className="p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-indigo-500" />
-              <span>本机开发工具探测</span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              自动检测 Git、MySQL、Redis、Docker、Node、Python、ripgrep、cloudflared
-              等工具的安装路径与版本。
-            </p>
+          <div className="flex items-start gap-2.5">
+            <IconTile tone="blue" size="sm" variant="solid">
+              <Cpu className="h-3.5 w-3.5" />
+            </IconTile>
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--text-main)]">本机开发工具探测</h3>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                自动检测 Git、MySQL、Redis、Docker、Node、Python、ripgrep、cloudflared
+                等工具的安装路径与版本。
+              </p>
+            </div>
           </div>
           <Button
             variant="secondary"
@@ -131,18 +124,18 @@ export function GitToolsTab({ config, saving, applyAndSave, notify }: GitToolsTa
         {detectedTools.length > 0 && (
           <div className="space-y-2.5">
             {desktopAppCount !== null && (
-              <div className="text-xs text-slate-500 dark:text-slate-400">
+              <div className="text-xs text-[var(--text-muted)]">
                 已扫描到本机桌面应用：{desktopAppCount} 个
               </div>
             )}
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {detectedTools.map((t) => (
                 <div
                   key={t.name}
-                  className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-2.5 text-xs space-y-1"
+                  className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-3 text-xs space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                    <span className="font-mono font-semibold text-[var(--text-main)]">
                       {t.name}
                     </span>
                     <Badge tone={t.installed ? 'ok' : 'neutral'}>
@@ -160,13 +153,16 @@ export function GitToolsTab({ config, saving, applyAndSave, notify }: GitToolsTa
                     </Badge>
                   </div>
                   {t.path && (
-                    <div className="font-mono text-[11px] text-slate-500 truncate" title={t.path}>
+                    <div
+                      className="font-mono text-[11px] text-[var(--text-muted)] truncate"
+                      title={t.path}
+                    >
                       {t.path}
                     </div>
                   )}
                   {t.version && (
                     <div
-                      className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                      className="text-[11px] text-[var(--text-muted)] truncate"
                       title={t.version}
                     >
                       {t.version}

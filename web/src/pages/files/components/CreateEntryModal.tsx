@@ -1,5 +1,5 @@
 import React from 'react';
-import { btnPrimary, btnSecondary, inputCls, ModalDialog } from '../../../components/ui';
+import { btnPrimary, btnSecondary, FormInput, ModalDialog } from '../../../components/ui';
 
 export interface CreateEntryModalProps {
   kind: 'file' | 'dir' | null;
@@ -27,14 +27,14 @@ export function CreateEntryModal({
       widthClass="w-[min(90vw,440px)]"
     >
       <form onSubmit={onSubmit} className="space-y-4">
-        <input
-          type="text"
+        <FormInput
+          kind="text"
           autoFocus
-          value={name}
-          onChange={(e) => onNameChange(e.target.value)}
-          placeholder={kind === 'dir' ? '输入文件夹名称' : '输入文件名，例如 notes.md'}
-          className={inputCls}
           required
+          label={kind === 'dir' ? '文件夹名称' : '文件名称'}
+          value={name}
+          onValueChange={onNameChange}
+          placeholder={kind === 'dir' ? '输入文件夹名称' : '输入文件名，例如 notes.md'}
         />
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className={btnSecondary}>

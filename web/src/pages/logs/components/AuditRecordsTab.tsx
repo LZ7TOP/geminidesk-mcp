@@ -7,12 +7,17 @@ import {
   AuditDetailModal,
   Badge,
   btnDanger,
-  btnGhost,
   btnPrimary,
   btnSecondary,
   Card,
-  inputCls,
+  Checkbox,
+  DataTable,
+  FilterBar,
+  FormInput,
+  IconActionButton,
   Select,
+  StatCard,
+  type DataTableColumn,
 } from '../../../components/ui';
 import { CAT_LABELS, MODULE_LABELS } from '../types';
 
@@ -114,6 +119,104 @@ export function AuditRecordsTab({
     }
   };
 
+  const columns = useMemo<DataTableColumn<AuditEntry>[]>(
+    () => [
+      {
+        key: 'timestamp',
+        title: '时间',
+        minWidth: 95,
+        cellClassName: 'font-mono tabular-nums whitespace-nowrap text-[var(--text-secondary)]',
+        render: (e) => new Date(e.timestamp).toLocaleTimeString(),
+      },
+      {
+        key: 'source',
+        title: '来源',
+        minWidth: 74,
+        cellClassName: 'whitespace-nowrap',
+        render: (e) => <Badge>{e.source.toUpperCase()}</Badge>,
+      },
+      {
+        key: 'module',
+        title: '模块',
+        minWidth: 96,
+        cellClassName: 'whitespace-nowrap',
+        render: (e) => (
+          <Badge tone="neutral">
+            {(e.module && MODULE_LABELS[e.module]) || e.module || '系统'}
+          </Badge>
+        ),
+      },
+      {
+        key: 'category',
+        title: '分类',
+        minWidth: 74,
+        cellClassName: 'whitespace-nowrap',
+        render: (e) => (
+          <Badge tone={e.category === 'delete' ? 'warn' : 'neutral'}>
+            {CAT_LABELS[e.category] || e.category}
+          </Badge>
+        ),
+      },
+      {
+        key: 'action',
+        title: '操作',
+        minWidth: 160,
+        cellClassName: 'font-mono text-[var(--text-main)] whitespace-nowrap',
+        render: (e) => e.action,
+      },
+      {
+        key: 'status',
+        title: '状态',
+        minWidth: 72,
+        cellClassName: 'whitespace-nowrap',
+        render: (e) => <Badge tone={e.success ? 'ok' : 'err'}>{e.success ? '成功' : '失败'}</Badge>,
+      },
+      {
+        key: 'durationMs',
+        title: '耗时',
+        minWidth: 72,
+        cellClassName: 'font-mono tabular-nums whitespace-nowrap text-[var(--text-secondary)]',
+        render: (e) => `${e.durationMs}ms`,
+      },
+      {
+        key: 'summary',
+        title: '摘要',
+        minWidth: 220,
+        render: (e) => (
+          <div
+            className="font-mono text-[11px] text-[var(--text-muted)] truncate max-w-xs"
+            title={e.error || e.argsSummary}
+          >
+            {e.error ? `ERROR: ${e.error}` : e.argsSummary}
+          </div>
+        ),
+      },
+      {
+        key: 'actions',
+        title: '操作',
+        align: 'right',
+        fixed: 'right',
+        minWidth: 64,
+        cellClassName: 'whitespace-nowrap',
+        render: (e) => (
+          <div className="inline-flex items-center justify-end">
+            <IconActionButton
+              label="查看审计详情"
+              tone="blue"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                setSelectedAuditId(e.id);
+              }}
+            >
+              <Eye className="h-3.5 w-3.5" />
+            </IconActionButton>
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
   return (
     <div className="space-y-4">
       {auditStats && (
@@ -130,193 +233,122 @@ export function AuditRecordsTab({
               value: auditStats.logFile.exists ? formatBytes(auditStats.logFile.sizeBytes) : '0 B',
             },
           ].map((m) => (
-            <Card key={m.label} className="p-3">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">{m.label}</div>
-              <div className="mt-1 text-base font-semibold tabular-nums text-slate-900 dark:text-white">
-                {m.value}
-              </div>
-            </Card>
+            <StatCard key={m.label} label={m.label} value={m.value} />
           ))}
         </div>
       )}
 
-      <Card className="p-3.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={auditModule}
-            onChange={setAuditModule}
-            ariaLabel="按 MCP 模块筛选"
-            className="w-36"
-            searchable
-            options={[
-              { value: '', label: '全部 12 模块' },
-              ...Object.entries(MODULE_LABELS).map(([value, label]) => ({ value, label })),
-            ]}
-          />
-          <Select
-            value={auditCat}
-            onChange={setAuditCat}
-            ariaLabel="按操作分类筛选"
-            className="w-28"
-            options={[
-              { value: '', label: '全部分类' },
-              { value: 'write', label: '写入' },
-              { value: 'delete', label: '删除' },
-              { value: 'exec', label: '终端' },
-              { value: 'control', label: '控制' },
-              { value: 'read', label: '只读' },
-            ]}
-          />
-          <Select
-            value={auditSrc}
-            onChange={setAuditSrc}
-            ariaLabel="按调用来源筛选"
-            className="w-32"
-            options={[
-              { value: '', label: '全部来源' },
-              { value: 'mcp', label: 'MCP 客户端' },
-              { value: 'ui', label: 'Web 控制台' },
-            ]}
-          />
-          <Select
-            value={auditStatus}
-            onChange={setAuditStatus}
-            ariaLabel="按执行状态筛选"
-            className="w-28"
-            options={[
-              { value: 'all', label: '全部状态' },
-              { value: 'success', label: '成功' },
-              { value: 'error', label: '失败' },
-            ]}
-          />
-          <input
-            type="search"
-            value={auditFilter}
-            onChange={(e) => setAuditFilter(e.target.value)}
-            placeholder="筛选动作或参数..."
-            className={`${inputCls} w-40`}
-          />
-          <button type="button" onClick={() => void loadAudit()} className={btnPrimary}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>刷新</span>
-          </button>
-          {config && (
-            <label
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer select-none"
-              title="开启后，只读类 MCP 工具（如浏览器检查、截图、文件读取、网络探测等）也会写入审计日志"
-            >
-              <input
-                type="checkbox"
+      <FilterBar
+        left={
+          <>
+            <Select
+              value={auditModule}
+              onChange={setAuditModule}
+              ariaLabel="按 MCP 模块筛选"
+              className="w-36"
+              searchable
+              options={[
+                { value: '', label: '全部 12 模块' },
+                ...Object.entries(MODULE_LABELS).map(([value, label]) => ({ value, label })),
+              ]}
+            />
+            <Select
+              value={auditCat}
+              onChange={setAuditCat}
+              ariaLabel="按操作分类筛选"
+              className="w-28"
+              options={[
+                { value: '', label: '全部分类' },
+                { value: 'write', label: '写入' },
+                { value: 'delete', label: '删除' },
+                { value: 'exec', label: '终端' },
+                { value: 'control', label: '控制' },
+                { value: 'read', label: '只读' },
+              ]}
+            />
+            <Select
+              value={auditSrc}
+              onChange={setAuditSrc}
+              ariaLabel="按调用来源筛选"
+              className="w-32"
+              options={[
+                { value: '', label: '全部来源' },
+                { value: 'mcp', label: 'MCP 客户端' },
+                { value: 'ui', label: 'Web 控制台' },
+              ]}
+            />
+            <Select
+              value={auditStatus}
+              onChange={setAuditStatus}
+              ariaLabel="按执行状态筛选"
+              className="w-28"
+              options={[
+                { value: 'all', label: '全部状态' },
+                { value: 'success', label: '成功' },
+                { value: 'error', label: '失败' },
+              ]}
+            />
+            <FormInput
+              kind="search"
+              value={auditFilter}
+              onValueChange={setAuditFilter}
+              placeholder="筛选动作或参数..."
+              className="w-44"
+            />
+            <button type="button" onClick={() => void loadAudit()} className={btnPrimary}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>刷新</span>
+            </button>
+            {config && (
+              <Checkbox
+                variant="pill"
                 checked={Boolean(config.audit.recordReads)}
                 disabled={togglingReads}
                 onChange={() => void toggleRecordReads()}
+                label="记录只读操作"
+                title="开启后，只读类 MCP 工具（如浏览器检查、截图、文件读取、网络探测等）也会写入审计日志"
               />
-              <span>记录只读操作</span>
-            </label>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => void cleanupAudit({ keepLatest: 50 })}
-            className={btnSecondary}
-          >
-            保留最新 50 条
-          </button>
-          <button
-            type="button"
-            onClick={() => void cleanupAudit({ olderThanDays: 7 })}
-            className={btnSecondary}
-          >
-            清理 7 天前
-          </button>
-          <button
-            type="button"
-            onClick={() => void cleanupAudit({ clearAll: true })}
-            className={btnDanger}
-          >
-            清空全部
-          </button>
-        </div>
-      </Card>
+            )}
+          </>
+        }
+        right={
+          <>
+            <button
+              type="button"
+              onClick={() => void cleanupAudit({ keepLatest: 50 })}
+              className={btnSecondary}
+            >
+              保留最新 50 条
+            </button>
+            <button
+              type="button"
+              onClick={() => void cleanupAudit({ olderThanDays: 7 })}
+              className={btnSecondary}
+            >
+              清理 7 天前
+            </button>
+            <button
+              type="button"
+              onClick={() => void cleanupAudit({ clearAll: true })}
+              className={btnDanger}
+            >
+              清空全部
+            </button>
+          </>
+        }
+      />
 
       <Card className="overflow-hidden">
-        <div className="table-scroll max-h-[460px]">
-          <table className="sticky-table w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-500">
-              <tr>
-                <th className="px-3 py-2.5">时间</th>
-                <th className="px-3 py-2.5">来源</th>
-                <th className="px-3 py-2.5">模块</th>
-                <th className="px-3 py-2.5">分类</th>
-                <th className="px-3 py-2.5">操作</th>
-                <th className="px-3 py-2.5">状态</th>
-                <th className="px-3 py-2.5">耗时</th>
-                <th className="px-3 py-2.5">摘要</th>
-                <th className="px-3 py-2.5 text-right">详情</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {auditEntries.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
-                    暂无符合条件的审计记录。
-                  </td>
-                </tr>
-              ) : (
-                auditEntries.map((e) => (
-                  <tr
-                    key={e.id}
-                    onClick={() => setSelectedAuditId(e.id)}
-                    className="hover:bg-indigo-50/50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
-                  >
-                    <td className="px-3 py-2 font-mono tabular-nums whitespace-nowrap">
-                      {new Date(e.timestamp).toLocaleTimeString()}
-                    </td>
-                    <td className="px-3 py-2">
-                      <Badge>{e.source.toUpperCase()}</Badge>
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <Badge tone="neutral">
-                        {(e.module && MODULE_LABELS[e.module]) || e.module || '系统'}
-                      </Badge>
-                    </td>
-                    <td className="px-3 py-2">
-                      <Badge tone={e.category === 'delete' ? 'warn' : 'neutral'}>
-                        {CAT_LABELS[e.category] || e.category}
-                      </Badge>
-                    </td>
-                    <td className="px-3 py-2 font-mono">{e.action}</td>
-                    <td className="px-3 py-2">
-                      <Badge tone={e.success ? 'ok' : 'err'}>{e.success ? '成功' : '失败'}</Badge>
-                    </td>
-                    <td className="px-3 py-2 font-mono tabular-nums">{e.durationMs}ms</td>
-                    <td
-                      className="px-3 py-2 font-mono text-[11px] text-slate-500 truncate max-w-xs"
-                      title={e.error || e.argsSummary}
-                    >
-                      {e.error ? `ERROR: ${e.error}` : e.argsSummary}
-                    </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          setSelectedAuditId(e.id);
-                        }}
-                        className={btnGhost}
-                        title="查看审计详情"
-                      >
-                        <Eye className="h-3.5 w-3.5 text-indigo-500" />
-                        <span>详情</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          columns={columns}
+          data={auditEntries}
+          rowKey={(e) => e.id}
+          onRowClick={(e) => setSelectedAuditId(e.id)}
+          emptyText="暂无符合条件的审计记录。"
+          maxHeightClassName="max-h-[480px]"
+          compact
+          minTableWidth={960}
+        />
       </Card>
 
       <AuditDetailModal

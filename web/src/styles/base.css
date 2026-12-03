@@ -1,0 +1,105 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--surface-bg);
+  color: var(--text-main);
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC',
+    'Helvetica Neue', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.008em;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 24px;
+  background: var(--surface-card);
+  color: var(--text-main);
+  padding: 0;
+  box-shadow: 0 28px 72px rgb(0 0 0 / 0.28);
+  max-block-size: min(90dvb, 860px);
+  max-inline-size: min(94dvi, 900px);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.42);
+  backdrop-filter: blur(12px) saturate(140%);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.toast-region[popover] {
+  position: fixed;
+  inset: auto 20px 20px auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+
+@supports not selector(:popover-open) {
+  .toast-region[popover]:not(.\:popover-open) {
+    display: flex;
+  }
+}
+
+.xterm-container .xterm {
+  padding: 12px 14px;
+}
+
+.xterm-container .xterm-viewport {
+  scrollbar-width: thin;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: light-dark(rgb(134 134 139 / 0.36), rgb(142 142 147 / 0.42)) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: light-dark(rgb(134 134 139 / 0.34), rgb(142 142 147 / 0.38));
+  transition: background-color 150ms ease;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: light-dark(rgb(134 134 139 / 0.62), rgb(174 174 178 / 0.6));
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.bg-slate-950,
+.bg-slate-950 * {
+  scrollbar-color: rgb(142 142 147 / 0.45) transparent;
+}
+
+.bg-slate-950::-webkit-scrollbar-thumb,
+.bg-slate-950 *::-webkit-scrollbar-thumb {
+  background-color: rgb(142 142 147 / 0.4);
+}
+
+.bg-slate-950::-webkit-scrollbar-thumb:hover,
+.bg-slate-950 *::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(174 174 178 / 0.65);
+}

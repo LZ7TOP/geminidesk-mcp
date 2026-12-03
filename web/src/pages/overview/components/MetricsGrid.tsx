@@ -2,7 +2,7 @@ import React from 'react';
 import { Activity, Cpu, HardDrive, Layers } from 'lucide-react';
 import { formatBytes, formatUptime } from '../../../lib/api';
 import type { DiskUsageResult, EnvInfo, SanitizedConfig, ViewKey } from '../../../types';
-import { Badge, Card } from '../../../components/ui';
+import { Badge, Card, IconTile } from '../../../components/ui';
 
 export interface MetricsGridProps {
   envInfo: EnvInfo | null;
@@ -35,99 +35,116 @@ export function MetricsGrid({
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <Card className="p-4">
-        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span>主机与 CPU 负载</span>
-          <Cpu className="h-4 w-4 text-indigo-500" />
+      <Card className="p-5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--text-muted)]">主机与 CPU 负载</span>
+          <IconTile tone="blue" size="sm" variant="solid">
+            <Cpu className="h-3.5 w-3.5" />
+          </IconTile>
         </div>
-        <div className="mt-2 flex items-baseline justify-between">
-          <div className="text-xl font-semibold text-slate-900 dark:text-white truncate">
+        <div className="mt-3 flex items-baseline justify-between gap-2">
+          <div className="text-xl font-bold tracking-tight text-[var(--text-main)] truncate">
             {envInfo?.hostname || '-'}
           </div>
-          <span className="text-xs font-mono text-indigo-600 dark:text-indigo-400">{cpuPct}%</span>
+          <span className="text-xs font-semibold font-mono text-[#0071e3] dark:text-[#64b5ff]">
+            {cpuPct}%
+          </span>
         </div>
-        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
           <div
-            className="h-full rounded-full bg-indigo-500 transition-all"
+            className="h-full rounded-full bg-[#0071e3] dark:bg-[#0a84ff] transition-all"
             style={{ width: `${cpuPct}%` }}
           />
         </div>
-        <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+        <div className="mt-2.5 text-[11px] text-[var(--text-muted)] truncate">
           {envInfo
             ? `${envInfo.cpus} 核心 · ${isWinPlatform ? `CPU ${cpuPct}%` : `Load ${cpuLoad.toFixed(2)}`} · 运行 ${formatUptime(envInfo.uptimeSeconds)}`
             : '-'}
         </div>
       </Card>
 
-      <Card className="p-4">
-        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span>内存占用</span>
-          <Activity className="h-4 w-4 text-emerald-500" />
+      <Card className="p-5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--text-muted)]">内存占用</span>
+          <IconTile tone="emerald" size="sm" variant="solid">
+            <Activity className="h-3.5 w-3.5" />
+          </IconTile>
         </div>
-        <div className="mt-2 flex items-baseline justify-between">
-          <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-white">
+        <div className="mt-3 flex items-baseline justify-between gap-2">
+          <div className="text-xl font-bold tracking-tight tabular-nums text-[var(--text-main)]">
             {memTotal ? `${memPct}%` : '-'}
           </div>
-          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+          <span className="text-xs font-mono text-[var(--text-muted)]">
             {memTotal ? `${formatBytes(memUsed)} / ${formatBytes(memTotal)}` : '-'}
           </span>
         </div>
-        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
           <div
-            className="h-full rounded-full bg-emerald-500 transition-all"
+            className="h-full rounded-full bg-[#34c759] dark:bg-[#30d158] transition-all"
             style={{ width: `${memPct}%` }}
           />
         </div>
-        <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="mt-2.5 text-[11px] text-[var(--text-muted)]">
           可用内存 {formatBytes(memFree)}
         </div>
       </Card>
 
-      <Card className="p-4">
-        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span>系统磁盘</span>
-          <HardDrive className="h-4 w-4 text-sky-500" />
+      <Card className="p-5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--text-muted)]">系统磁盘</span>
+          <IconTile tone="sky" size="sm" variant="solid">
+            <HardDrive className="h-3.5 w-3.5" />
+          </IconTile>
         </div>
-        <div className="mt-2 flex items-baseline justify-between">
-          <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-white">
+        <div className="mt-3 flex items-baseline justify-between gap-2">
+          <div className="text-xl font-bold tracking-tight tabular-nums text-[var(--text-main)]">
             {diskInfo ? `${diskPct}%` : '-'}
           </div>
-          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+          <span className="text-xs font-mono text-[var(--text-muted)]">
             可用 {formatBytes(diskInfo?.availableBytes)}
           </span>
         </div>
-        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
           <div
-            className="h-full rounded-full bg-sky-500 transition-all"
+            className="h-full rounded-full bg-[#32ade6] dark:bg-[#64d2ff] transition-all"
             style={{ width: `${diskPct}%` }}
           />
         </div>
-        <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="mt-2.5 text-[11px] text-[var(--text-muted)]">
           总容量 {formatBytes(diskInfo?.totalBytes)}
         </div>
       </Card>
 
-      <Card className="p-4">
-        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span>权限与能力目录</span>
-          <Layers className="h-4 w-4 text-violet-500" />
+      <Card className="p-5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--text-muted)]">权限与能力目录</span>
+          <IconTile tone="purple" size="sm" variant="solid">
+            <Layers className="h-3.5 w-3.5" />
+          </IconTile>
         </div>
-        <div className="mt-2 flex items-baseline justify-between">
-          <div className="text-xl font-semibold text-slate-900 dark:text-white">
+        <div className="mt-3 flex items-baseline justify-between gap-2">
+          <div className="text-xl font-bold tracking-tight text-[var(--text-main)]">
             {config?.accessMode === 'full' ? '完全开放' : '白名单受限'}
           </div>
           <Badge tone="info">{toolCount} 个 MCP 工具</Badge>
         </div>
-        <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+        <div className="mt-2.5 text-[11px] text-[var(--text-muted)] truncate">
           监听 {config ? `${config.http.host}:${config.http.port}${config.http.path}` : '-'}
         </div>
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex gap-3">
+          <button
+            type="button"
+            onClick={() => onJumpView('security')}
+            className="text-[11px] font-semibold text-[#0071e3] dark:text-[#64b5ff] hover:underline cursor-pointer"
+          >
+            安全与会话
+          </button>
           <button
             type="button"
             onClick={() => onJumpView('settings')}
-            className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+            className="text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-main)] hover:underline cursor-pointer"
           >
-            调整权限与配置
+            接入配置
           </button>
         </div>
       </Card>

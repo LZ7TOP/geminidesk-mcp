@@ -2,7 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { Database, Download, Play } from 'lucide-react';
 import { callTool } from '../../../lib/api';
 import type { SanitizedConfig } from '../../../types';
-import { btnPrimary, btnSecondary, Card, inputCls, Select } from '../../../components/ui';
+import {
+  btnPrimary,
+  btnSecondary,
+  Card,
+  FormInput,
+  IconTile,
+  Select,
+} from '../../../components/ui';
 
 export interface MysqlOpsTabProps {
   config: SanitizedConfig | null;
@@ -66,14 +73,18 @@ export function MysqlOpsTab({ config, notify }: MysqlOpsTabProps) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-12">
-      <Card className="p-4 lg:col-span-5 space-y-3">
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <Database className="h-4 w-4 text-sky-500" />
+      <Card className="p-5 lg:col-span-5 space-y-3.5">
+        <div className="flex items-center gap-2.5 text-sm font-semibold text-[var(--text-main)]">
+          <IconTile tone="sky" size="sm" variant="solid">
+            <Database className="h-3.5 w-3.5" />
+          </IconTile>
           <span>MySQL 查询与导出</span>
         </div>
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <div className="space-y-1 text-xs">
-            <span className="block text-slate-500">连接配置 Profile</span>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5 text-xs">
+            <span className="block text-[11.5px] font-medium text-[var(--text-secondary)]">
+              连接配置 Profile
+            </span>
             <Select
               value={mysqlProfile}
               onChange={setMysqlProfile}
@@ -87,22 +98,22 @@ export function MysqlOpsTab({ config, notify }: MysqlOpsTabProps) {
               }))}
             />
           </div>
-          <label className="space-y-1 text-xs">
-            <span className="text-slate-500">指定数据库（可选）</span>
-            <input
-              type="text"
-              value={mysqlDb}
-              onChange={(e) => setMysqlDb(e.target.value)}
-              placeholder="database name"
-              className={inputCls}
-            />
-          </label>
+          <FormInput
+            kind="text"
+            mono
+            label="指定数据库（可选）"
+            value={mysqlDb}
+            onValueChange={setMysqlDb}
+            placeholder="database name"
+          />
         </div>
-        <textarea
+        <FormInput
+          kind="textarea"
+          mono
           rows={5}
+          label="SQL 语句"
           value={mysqlSql}
-          onChange={(e) => setMysqlSql(e.target.value)}
-          className={`${inputCls} font-mono`}
+          onValueChange={setMysqlSql}
           placeholder="输入 SQL 语句..."
         />
         <div className="flex flex-wrap gap-2">

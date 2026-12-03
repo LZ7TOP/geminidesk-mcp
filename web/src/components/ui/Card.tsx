@@ -9,7 +9,7 @@ export function Card({
 }) {
   return (
     <section
-      className={`rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/90 shadow-xs ${className}`}
+      className={`rounded-[22px] border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-[var(--card-shadow)] transition-shadow duration-200 ${className}`}
     >
       {children}
     </section>

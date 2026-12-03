@@ -120,66 +120,70 @@ export function App() {
           className={
             view === 'antigravity'
               ? 'flex min-h-0 flex-1 flex-col overflow-hidden p-2.5 sm:p-3.5'
-              : 'flex-1 overflow-auto p-4 sm:p-5'
+              : 'flex-1 overflow-auto p-5 sm:p-7'
           }
         >
-          {view === 'overview' && (
-            <OverviewPage
-              config={app.config}
-              envInfo={app.envInfo}
-              toolCount={app.tools.length}
-              liveLogs={live.liveLogs}
-              onJumpView={setView}
-              onConfigUpdated={app.setConfig}
-              onQuickStart={app.handleQuickStart}
-              onQuickStop={app.handleQuickStop}
-              quickBusy={app.quickBusy}
-              lastQuickSteps={app.lastQuickSteps}
-              notify={notify}
-            />
-          )}
-          {view === 'files' && <FilesPage config={app.config} notify={notify} />}
-          {view === 'terminal' && <TerminalPage config={app.config} notify={notify} />}
-          {view === 'antigravity' && (
-            <AntigravityPage
-              config={app.config}
-              onConfigUpdated={app.setConfig}
-              onJumpView={setView}
-              notify={notify}
-            />
-          )}
-          {view === 'ops' && (
-            <OpsPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
-          )}
-          {view === 'logs' && (
-            <LogsPage
-              config={app.config}
-              onConfigUpdated={app.setConfig}
-              liveLogs={live.liveLogs}
-              liveConnected={live.liveConnected}
-              livePaused={live.livePaused}
-              onToggleLivePause={live.toggleLivePause}
-              onClearLiveLogs={live.clearLiveLogs}
-              notify={notify}
-            />
-          )}
-          {view === 'config' && (
-            <ConfigPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
-          )}
-          {view === 'security' && (
-            <SecurityPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
-          )}
-          {view === 'settings' && (
-            <SettingsPage
-              config={app.config}
-              tools={app.tools}
-              onConfigUpdated={app.setConfig}
-              onQuickStart={app.handleQuickStart}
-              onQuickStop={app.handleQuickStop}
-              quickBusy={app.quickBusy}
-              notify={notify}
-            />
-          )}
+          <div
+            className={view === 'antigravity' ? 'flex min-h-0 flex-1 flex-col' : 'ui-page-shell'}
+          >
+            {view === 'overview' && (
+              <OverviewPage
+                config={app.config}
+                envInfo={app.envInfo}
+                toolCount={app.tools.length}
+                liveLogs={live.liveLogs}
+                onJumpView={setView}
+                onConfigUpdated={app.setConfig}
+                onQuickStart={app.handleQuickStart}
+                onQuickStop={app.handleQuickStop}
+                quickBusy={app.quickBusy}
+                lastQuickSteps={app.lastQuickSteps}
+                notify={notify}
+              />
+            )}
+            {view === 'files' && <FilesPage config={app.config} notify={notify} />}
+            {view === 'terminal' && <TerminalPage config={app.config} notify={notify} />}
+            {view === 'antigravity' && (
+              <AntigravityPage
+                config={app.config}
+                onConfigUpdated={app.setConfig}
+                onJumpView={setView}
+                notify={notify}
+              />
+            )}
+            {view === 'ops' && (
+              <OpsPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
+            )}
+            {view === 'logs' && (
+              <LogsPage
+                config={app.config}
+                onConfigUpdated={app.setConfig}
+                liveLogs={live.liveLogs}
+                liveConnected={live.liveConnected}
+                livePaused={live.livePaused}
+                onToggleLivePause={live.toggleLivePause}
+                onClearLiveLogs={live.clearLiveLogs}
+                notify={notify}
+              />
+            )}
+            {view === 'config' && (
+              <ConfigPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
+            )}
+            {view === 'security' && (
+              <SecurityPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
+            )}
+            {view === 'settings' && (
+              <SettingsPage
+                config={app.config}
+                tools={app.tools}
+                onConfigUpdated={app.setConfig}
+                onQuickStart={app.handleQuickStart}
+                onQuickStop={app.handleQuickStop}
+                quickBusy={app.quickBusy}
+                notify={notify}
+              />
+            )}
+          </div>
         </main>
       </div>
 

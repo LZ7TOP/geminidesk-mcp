@@ -10,7 +10,7 @@ export function SegmentedTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900 p-1"
+      className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-1"
     >
       {items.map((item) => {
         const active = item.value === value;
@@ -21,15 +21,21 @@ export function SegmentedTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.value)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
               active
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-[var(--surface-card)] text-[var(--text-main)] shadow-[0_1px_4px_rgb(0_0_0/0.09)] font-semibold'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
             }`}
           >
             <span>{item.label}</span>
             {item.badge !== undefined && (
-              <span className="rounded-full bg-slate-200/80 dark:bg-slate-700 px-1.5 py-0.2 text-[10px] tabular-nums">
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+                  active
+                    ? 'bg-[#0071e3]/12 text-[#0071e3] dark:bg-[#0a84ff]/20 dark:text-[#64b5ff]'
+                    : 'bg-black/[0.06] dark:bg-white/[0.1] text-[var(--text-secondary)]'
+                }`}
+              >
                 {item.badge}
               </span>
             )}

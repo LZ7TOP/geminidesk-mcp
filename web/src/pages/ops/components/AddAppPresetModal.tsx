@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AppPreset } from '../../../types';
-import { btnPrimary, btnSecondary, inputCls, ModalDialog } from '../../../components/ui';
+import { btnPrimary, btnSecondary, FormInput, ModalDialog } from '../../../components/ui';
 
 export interface AddAppPresetModalProps {
   open: boolean;
@@ -24,50 +24,40 @@ export function AddAppPresetModal({
       title="新增软件快捷预设"
       widthClass="w-[min(92vw,520px)]"
     >
-      <form onSubmit={onSubmit} className="space-y-3 text-xs">
+      <form onSubmit={onSubmit} className="space-y-3.5">
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span>名称</span>
-            <input
-              type="text"
-              required
-              value={form.name}
-              onChange={(e) => onChange({ ...form, name: e.target.value })}
-              placeholder="例如：Nginx 状态检测"
-              className={inputCls}
-            />
-          </label>
-          <label className="space-y-1">
-            <span>分类</span>
-            <input
-              type="text"
-              required
-              value={form.category}
-              onChange={(e) => onChange({ ...form, category: e.target.value })}
-              className={inputCls}
-            />
-          </label>
-        </div>
-        <label className="block space-y-1">
-          <span>说明</span>
-          <input
-            type="text"
-            value={form.description}
-            onChange={(e) => onChange({ ...form, description: e.target.value })}
-            className={inputCls}
-          />
-        </label>
-        <label className="block space-y-1">
-          <span>执行命令</span>
-          <input
-            type="text"
+          <FormInput
+            kind="text"
             required
-            value={form.command}
-            onChange={(e) => onChange({ ...form, command: e.target.value })}
-            placeholder="brew services list"
-            className={`${inputCls} font-mono`}
+            label="名称"
+            value={form.name}
+            onValueChange={(v) => onChange({ ...form, name: v })}
+            placeholder="例如：Nginx 状态检测"
           />
-        </label>
+          <FormInput
+            kind="text"
+            required
+            label="分类"
+            value={form.category}
+            onValueChange={(v) => onChange({ ...form, category: v })}
+          />
+        </div>
+        <FormInput
+          kind="textarea"
+          rows={2}
+          label="说明"
+          value={form.description}
+          onValueChange={(v) => onChange({ ...form, description: v })}
+        />
+        <FormInput
+          kind="text"
+          mono
+          required
+          label="执行命令"
+          value={form.command}
+          onValueChange={(v) => onChange({ ...form, command: v })}
+          placeholder="brew services list"
+        />
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className={btnSecondary}>
             取消

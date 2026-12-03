@@ -18,8 +18,10 @@ import {
   btnPrimary,
   btnSecondary,
   Card,
-  inputCls,
-  Select,
+  Checkbox,
+  FormInput,
+  IconTile,
+  RadioGroup,
 } from '../../../components/ui';
 import { ConsoleAuthCard } from './ConsoleAuthCard';
 
@@ -268,9 +270,13 @@ export function PolicySecurityTab({ config, onConfigUpdated, notify }: PolicySec
 
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Shield className="h-4 w-4 text-indigo-500" />
-            <h3 className="text-sm font-semibold">访问权限模式与工具边界控制</h3>
+          <div className="flex items-center gap-2.5">
+            <IconTile tone="rose" size="sm" variant="solid">
+              <Shield className="h-3.5 w-3.5" />
+            </IconTile>
+            <h3 className="text-sm font-semibold text-[var(--text-main)]">
+              访问权限模式与工具边界控制
+            </h3>
             <Badge tone={accessMode === 'full' ? 'warn' : 'ok'}>
               {accessMode === 'full' ? '完全开放 (full)' : '目录白名单 (restricted)'}
             </Badge>
@@ -286,114 +292,99 @@ export function PolicySecurityTab({ config, onConfigUpdated, notify }: PolicySec
           </button>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 text-xs">
-          <div className="space-y-1">
-            <span className="block">运行权限模式</span>
-            <Select
-              value={accessMode}
-              onChange={(val) => setAccessMode(val as AccessMode)}
-              ariaLabel="选择运行权限模式"
-              className="w-full"
-              options={[
-                {
-                  value: 'restricted',
-                  label: 'restricted（白名单受限 · 推荐）',
-                  description: '仅限下方 allowedRoots 根目录内读写，自动拦截危险终端命令',
-                },
-                {
-                  value: 'full',
-                  label: 'full（全盘访问 · 高权限）',
-                  description: '允许访问全部本机目录（blockedPaths 与底层敏感盾仍生效）',
-                },
-              ]}
-            />
-          </div>
+        <RadioGroup<AccessMode>
+          label="运行权限模式"
+          value={accessMode}
+          onChange={setAccessMode}
+          variant="card"
+          direction="row"
+          className="[&>div]:grid [&>div]:sm:grid-cols-2"
+          options={[
+            {
+              value: 'restricted',
+              label: 'restricted（白名单受限 · 推荐）',
+              description: '仅限下方 allowedRoots 根目录内读写，自动拦截危险终端命令',
+            },
+            {
+              value: 'full',
+              label: 'full（全盘访问 · 高权限）',
+              description: '允许访问全部本机目录（blockedPaths 与底层敏感盾仍生效）',
+            },
+          ]}
+        />
 
-          <div className="space-y-2 pt-1">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={localOnly}
-                onChange={(e) => setLocalOnly(e.target.checked)}
-              />
-              <span>Web 管理控制台与 `/api/*` 仅限本机 localhost 访问（防止公网打开管理页）</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={protectSensitiveFiles}
-                onChange={(e) => setProtectSensitiveFiles(e.target.checked)}
-              />
-              <span>
-                强制屏蔽高危凭据文件（`mcp-config.json`、`~/.ssh`、`~/.aws`、浏览器密码库）
-              </span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={readOnlyRemote}
-                onChange={(e) => setReadOnlyRemote(e.target.checked)}
-              />
-              <span>远端 MCP 只读模式（禁止远端写入、删除、执行命令与控制进程）</span>
-            </label>
-          </div>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Checkbox
+            variant="card"
+            checked={localOnly}
+            onChange={setLocalOnly}
+            label="控制台与 API 仅限本机访问"
+            description="Web 管理控制台与 /api/* 仅限 localhost 访问，防止公网打开管理页"
+          />
+          <Checkbox
+            variant="card"
+            checked={protectSensitiveFiles}
+            onChange={setProtectSensitiveFiles}
+            label="强制屏蔽高危凭据文件"
+            description="拦截 mcp-config.json、~/.ssh、~/.aws 与浏览器密码库读取"
+          />
+          <Checkbox
+            variant="card"
+            checked={readOnlyRemote}
+            onChange={setReadOnlyRemote}
+            label="远端 MCP 只读模式"
+            description="禁止远端写入、删除、执行命令与控制进程"
+          />
+          <Checkbox
+            variant="card"
+            checked={!allowMcpPolicyUpdate}
+            onChange={(checked) => setAllowMcpPolicyUpdate(!checked)}
+            label="禁止远端提权修改策略（推荐）"
+            description="禁止远端 MCP 客户端调用 system_update_policy 修改白名单"
+          />
+          <Checkbox
+            variant="card"
+            checked={!allowMcpAuditCleanup}
+            onChange={(checked) => setAllowMcpAuditCleanup(!checked)}
+            label="禁止远端擦除审计痕迹"
+            description="禁止远端 MCP 客户端调用 system_cleanup_audit_logs"
+          />
+          <Checkbox
+            variant="card"
+            checked={requireConfirm}
+            onChange={setRequireConfirm}
+            label="危险操作弹窗二次确认"
+            description="在控制台执行删除、停止或重置等操作前弹窗确认"
+          />
+        </div>
 
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={!allowMcpPolicyUpdate}
-              onChange={(e) => setAllowMcpPolicyUpdate(!e.target.checked)}
-            />
-            <span>禁止远端 MCP 客户端调用 `system_update_policy` 提权修改白名单（推荐开启）</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={!allowMcpAuditCleanup}
-              onChange={(e) => setAllowMcpAuditCleanup(!e.target.checked)}
-            />
-            <span>禁止远端 MCP 客户端调用 `system_cleanup_audit_logs` 擦除审计痕迹</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer sm:col-span-2">
-            <input
-              type="checkbox"
-              checked={requireConfirm}
-              onChange={(e) => setRequireConfirm(e.target.checked)}
-            />
-            <span>控制台危险操作需弹窗二次确认</span>
-          </label>
-
-          <label className="space-y-1">
-            <span>允许根目录白名单（restricted 模式下生效，每行一个）</span>
-            <textarea
-              rows={4}
-              value={allowedRootsText}
-              onChange={(e) => setAllowedRootsText(e.target.value)}
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-          <label className="space-y-1">
-            <span>显式屏蔽路径（全模式优先生效，每行一个）</span>
-            <textarea
-              rows={4}
-              value={blockedPathsText}
-              onChange={(e) => setBlockedPathsText(e.target.value)}
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-          <label className="space-y-1 sm:col-span-2">
-            <span>
-              公网来源 IP 白名单（可选，留空允许持 Token 的任意 IP；支持精确 IP 或前缀如
-              `203.0.113.`）
-            </span>
-            <textarea
-              rows={2}
-              value={allowedIpsText}
-              onChange={(e) => setAllowedIpsText(e.target.value)}
-              placeholder="例如：203.0.113.10 或 192.168.1."
-              className={`${inputCls} font-mono`}
-            />
-          </label>
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <FormInput
+            kind="textarea"
+            mono
+            rows={4}
+            label="允许根目录白名单（restricted 模式下生效，每行一个）"
+            value={allowedRootsText}
+            onValueChange={setAllowedRootsText}
+          />
+          <FormInput
+            kind="textarea"
+            mono
+            rows={4}
+            label="显式屏蔽路径（全模式优先生效，每行一个）"
+            value={blockedPathsText}
+            onValueChange={setBlockedPathsText}
+          />
+          <FormInput
+            kind="textarea"
+            mono
+            rows={2}
+            label="公网来源 IP 白名单（可选，留空允许持 Token 的任意 IP；支持精确 IP 或前缀如 203.0.113.）"
+            value={allowedIpsText}
+            onValueChange={setAllowedIpsText}
+            placeholder="例如：203.0.113.10 或 192.168.1."
+            className="sm:col-span-2"
+          />
         </div>
 
         <button

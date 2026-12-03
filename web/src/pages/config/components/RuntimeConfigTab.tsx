@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FolderCog, Save, Terminal } from 'lucide-react';
 import type { SanitizedConfig } from '../../../types';
-import { Button, Card, inputCls } from '../../../components/ui';
+import { Button, Card, Checkbox, FormInput, IconTile, Switch } from '../../../components/ui';
 import type { ConfigApplyFn } from '../types';
 
 export interface RuntimeConfigTabProps {
@@ -92,64 +92,53 @@ export function RuntimeConfigTab({ config, saving, applyAndSave }: RuntimeConfig
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-indigo-500" />
+        <Card className="p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold flex items-center gap-2.5 text-[var(--text-main)]">
+              <IconTile tone="slate" size="sm" variant="solid">
+                <Terminal className="h-3.5 w-3.5" />
+              </IconTile>
               <span>终端运行配置</span>
             </h3>
-            <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
-              <input
-                type="checkbox"
-                checked={termEnabled}
-                onChange={(e) => setTermEnabled(e.target.checked)}
-              />
-              <span>启用终端</span>
-            </label>
+            <Switch checked={termEnabled} onChange={setTermEnabled} label="启用终端" />
           </div>
-          <div className="space-y-2.5 text-xs">
-            <label className="block space-y-1">
-              <span className="text-slate-500 dark:text-slate-400">默认工作目录</span>
-              <input
-                type="text"
-                value={termCwd}
-                onChange={(e) => setTermCwd(e.target.value)}
-                placeholder="如 ~ 或项目目录"
-                className={`${inputCls} font-mono`}
+          <div className="space-y-3">
+            <FormInput
+              kind="text"
+              mono
+              label="默认工作目录"
+              value={termCwd}
+              onValueChange={setTermCwd}
+              placeholder="如 ~ 或项目目录"
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormInput
+                kind="number"
+                label="命令超时 (ms)"
+                min={1000}
+                max={300000}
+                value={termTimeout}
+                onValueChange={setTermTimeout}
               />
-            </label>
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              <label className="space-y-1">
-                <span className="text-slate-500 dark:text-slate-400">命令超时 (ms)</span>
-                <input
-                  type="number"
-                  min={1000}
-                  max={300000}
-                  value={termTimeout}
-                  onChange={(e) => setTermTimeout(e.target.value)}
-                  className={`${inputCls} font-mono`}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-slate-500 dark:text-slate-400">最大输出 (KB)</span>
-                <input
-                  type="number"
-                  min={64}
-                  value={termMaxOutputKb}
-                  onChange={(e) => setTermMaxOutputKb(e.target.value)}
-                  className={`${inputCls} font-mono`}
-                />
-              </label>
+              <FormInput
+                kind="number"
+                label="最大输出 (KB)"
+                min={64}
+                value={termMaxOutputKb}
+                onValueChange={setTermMaxOutputKb}
+              />
             </div>
           </div>
         </Card>
 
-        <Card className="p-4 space-y-3">
-          <h3 className="text-sm font-semibold flex items-center gap-2">
-            <FolderCog className="h-4 w-4 text-emerald-500" />
+        <Card className="p-5 space-y-4">
+          <h3 className="text-sm font-semibold flex items-center gap-2.5 text-[var(--text-main)]">
+            <IconTile tone="emerald" size="sm" variant="solid">
+              <FolderCog className="h-3.5 w-3.5" />
+            </IconTile>
             <span>文件系统细粒度权限与上限</span>
           </h3>
-          <div className="flex flex-wrap gap-4 text-xs">
+          <div className="flex flex-wrap gap-2">
             {[
               { label: '允许读取', val: fsRead, set: setFsRead },
               { label: '允许写入', val: fsWrite, set: setFsWrite },
@@ -157,94 +146,70 @@ export function RuntimeConfigTab({ config, saving, applyAndSave }: RuntimeConfig
               { label: '允许 chmod', val: fsChmod, set: setFsChmod },
               { label: '允许 chown', val: fsChown, set: setFsChown },
             ].map((item) => (
-              <label key={item.label} className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={item.val}
-                  onChange={(e) => item.set(e.target.checked)}
-                />
-                <span>{item.label}</span>
-              </label>
+              <Checkbox
+                key={item.label}
+                variant="pill"
+                checked={item.val}
+                onChange={item.set}
+                label={item.label}
+              />
             ))}
           </div>
-          <div className="grid gap-2.5 sm:grid-cols-2 text-xs">
-            <label className="space-y-1">
-              <span className="text-slate-500 dark:text-slate-400">单次最大读取 (MB)</span>
-              <input
-                type="number"
-                min={1}
-                value={fsMaxReadMb}
-                onChange={(e) => setFsMaxReadMb(e.target.value)}
-                className={`${inputCls} font-mono`}
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-500 dark:text-slate-400">单次最大写入 (MB)</span>
-              <input
-                type="number"
-                min={1}
-                value={fsMaxWriteMb}
-                onChange={(e) => setFsMaxWriteMb(e.target.value)}
-                className={`${inputCls} font-mono`}
-              />
-            </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormInput
+              kind="number"
+              label="单次最大读取 (MB)"
+              min={1}
+              value={fsMaxReadMb}
+              onValueChange={setFsMaxReadMb}
+            />
+            <FormInput
+              kind="number"
+              label="单次最大写入 (MB)"
+              min={1}
+              value={fsMaxWriteMb}
+              onValueChange={setFsMaxWriteMb}
+            />
           </div>
         </Card>
       </div>
 
-      <Card className="p-4 space-y-3">
+      <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">审计日志存储配置</h3>
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={auditEnabled}
-                onChange={(e) => setAuditEnabled(e.target.checked)}
-              />
-              <span>启用审计</span>
-            </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={auditRecordReads}
-                onChange={(e) => setAuditRecordReads(e.target.checked)}
-              />
-              <span>同时记录只读操作</span>
-            </label>
+          <h3 className="text-sm font-semibold text-[var(--text-main)]">审计日志存储配置</h3>
+          <div className="flex flex-wrap items-center gap-3">
+            <Switch checked={auditEnabled} onChange={setAuditEnabled} label="启用审计" />
+            <Checkbox
+              variant="pill"
+              checked={auditRecordReads}
+              onChange={setAuditRecordReads}
+              label="同时记录只读操作"
+            />
           </div>
         </div>
-        <div className="grid gap-3 md:grid-cols-3 text-xs">
-          <label className="space-y-1">
-            <span className="text-slate-500 dark:text-slate-400">内存保留最大条数</span>
-            <input
-              type="number"
-              min={50}
-              value={auditMaxEntries}
-              onChange={(e) => setAuditMaxEntries(e.target.value)}
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-slate-500 dark:text-slate-400">磁盘日志保留天数</span>
-            <input
-              type="number"
-              min={1}
-              max={3650}
-              value={auditRetentionDays}
-              onChange={(e) => setAuditRetentionDays(e.target.value)}
-              className={`${inputCls} font-mono`}
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-slate-500 dark:text-slate-400">JSONL 持久化路径</span>
-            <input
-              type="text"
-              value={auditLogFilePath}
-              onChange={(e) => setAuditLogFilePath(e.target.value)}
-              className={`${inputCls} font-mono`}
-            />
-          </label>
+        <div className="grid gap-3.5 md:grid-cols-3">
+          <FormInput
+            kind="number"
+            label="内存保留最大条数"
+            min={50}
+            value={auditMaxEntries}
+            onValueChange={setAuditMaxEntries}
+          />
+          <FormInput
+            kind="number"
+            label="磁盘日志保留天数"
+            min={1}
+            max={3650}
+            value={auditRetentionDays}
+            onValueChange={setAuditRetentionDays}
+          />
+          <FormInput
+            kind="text"
+            mono
+            label="JSONL 持久化路径"
+            value={auditLogFilePath}
+            onValueChange={setAuditLogFilePath}
+          />
         </div>
 
         <div className="flex justify-end pt-1">

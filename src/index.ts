@@ -37,6 +37,7 @@ import {
   uninstallDaemon,
 } from './utils/daemon.js';
 import { runProcess, startShellCommandStream, type StreamCommandHandle } from './utils/exec.js';
+import { lookupIpInfo } from './utils/ipLookup.js';
 import { runtimeLogger } from './utils/logger.js';
 import {
   assertCommandAllowed,
@@ -622,36 +623,18 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
     }
   };
 
-  const recoverHttpSession = async (params: {
+  const trackRecoveredHttpSession = (params: {
     sessionId: string;
     req: http.IncomingMessage;
     url: URL;
     clientIp: string;
     isLoopback: boolean;
     mcpMeta?: { mcpMethod?: string | null; clientName?: string; clientVersion?: string };
-  }): Promise<{
-    transport: StreamableHTTPServerTransport;
-    closeServer: () => Promise<void>;
-  }> => {
-    const { server } = createMcpServerBundle(configStore, audit);
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-    });
-    const entry = {
-      transport,
-      closeServer: () => server.close(),
-    };
-    let transportClosed = false;
-    transport.onclose = () => {
-      if (transportClosed) return;
-      transportClosed = true;
-      sessions.delete(params.sessionId);
-      trafficMonitor.removeMcpSession(params.sessionId);
-      transport.onclose = undefined;
-      server.close().catch(() => {});
-    };
-    await server.connect(transport);
-    sessions.set(params.sessionId, entry);
+  }): void => {
+    if (trafficMonitor.hasMcpSession(params.sessionId)) {
+      trafficMonitor.touchMcpSession(params.sessionId, params.req, params.url, params.mcpMeta);
+      return;
+    }
     trafficMonitor.registerMcpSession({
       id: params.sessionId,
       kind: 'mcp-http',
@@ -667,7 +650,6 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
       'http',
       `已自动热恢复 MCP HTTP 会话 ${params.sessionId.slice(0, 12)}… (${params.clientIp})`,
     );
-    return entry;
   };
 
   const closeAllMcpSessions = async (): Promise<number> => {
@@ -2333,6 +2315,13 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           return;
         }
 
+        if (req.method === 'GET' && url.pathname === '/api/ip/lookup') {
+          const targetIp = (url.searchParams.get('ip') || clientIp || '').trim();
+          const info = lookupIpInfo(targetIp);
+          sendJson(res, 200, { ok: true, info });
+          return;
+        }
+
         if (req.method === 'DELETE' && url.pathname === '/api/sessions/requests') {
           const cleared = trafficMonitor.clearRequests();
           sendJson(res, 200, { ok: true, cleared });
@@ -2958,22 +2947,32 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
             sendJsonRpcError(res, 404, -32001, 'Session not found');
             return;
           }
-          let existing = sessions.get(sessionId);
-          if (!existing) {
-            existing = await recoverHttpSession({
-              sessionId,
-              req,
-              url,
-              clientIp,
-              isLoopback,
-              mcpMeta,
-            });
-          } else {
-            trafficMonitor.touchMcpSession(sessionId, req, url, mcpMeta);
-          }
           reqSessionId = sessionId;
+          const existing = sessions.get(sessionId);
+          if (existing) {
+            trafficMonitor.touchMcpSession(sessionId, req, url, mcpMeta);
+            await existing.transport.handleRequest(req, res, body);
+            return;
+          }
+          trackRecoveredHttpSession({
+            sessionId,
+            req,
+            url,
+            clientIp,
+            isLoopback,
+            mcpMeta,
+          });
+          const { server } = createMcpServerBundle(configStore, audit);
+          const transport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: undefined,
+          });
+          res.on('close', () => {
+            transport.close().catch(() => {});
+            server.close().catch(() => {});
+          });
           res.setHeader('Mcp-Session-Id', sessionId);
-          await existing.transport.handleRequest(req, res, body);
+          await server.connect(transport);
+          await transport.handleRequest(req, res, body);
           return;
         }
 
@@ -3051,22 +3050,32 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           sendJsonRpcError(res, 404, -32001, 'Session not found');
           return;
         }
-        let existing = sessions.get(sessionId);
-        if (!existing) {
-          existing = await recoverHttpSession({
-            sessionId,
-            req,
-            url,
-            clientIp,
-            isLoopback,
-            mcpMeta: { mcpMethod: 'stream:get' },
-          });
-        } else {
-          trafficMonitor.touchMcpSession(sessionId, req, url, { mcpMethod: 'stream:get' });
-        }
         reqSessionId = sessionId;
+        const existing = sessions.get(sessionId);
+        if (existing) {
+          trafficMonitor.touchMcpSession(sessionId, req, url, { mcpMethod: 'stream:get' });
+          await existing.transport.handleRequest(req, res);
+          return;
+        }
+        trackRecoveredHttpSession({
+          sessionId,
+          req,
+          url,
+          clientIp,
+          isLoopback,
+          mcpMeta: { mcpMethod: 'stream:get' },
+        });
+        const { server } = createMcpServerBundle(configStore, audit);
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+        });
+        res.on('close', () => {
+          transport.close().catch(() => {});
+          server.close().catch(() => {});
+        });
         res.setHeader('Mcp-Session-Id', sessionId);
-        await existing.transport.handleRequest(req, res);
+        await server.connect(transport);
+        await transport.handleRequest(req, res);
         return;
       }
 

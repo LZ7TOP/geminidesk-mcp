@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { lookupIpInfo, type IpGeoInfo } from './ipLookup.js';
 
 export type SessionKind = 'mcp-http' | 'mcp-sse' | 'console';
 export type RequestChannel = 'mcp' | 'sse' | 'api' | 'ui' | 'oauth' | 'health';
@@ -11,6 +12,8 @@ export interface ActiveSessionRecord {
   clientName?: string;
   clientVersion?: string;
   clientIp: string;
+  ipLocation: string;
+  ipInfo?: IpGeoInfo;
   isLoopback: boolean;
   userAgent: string;
   origin: string;
@@ -33,6 +36,8 @@ export interface HttpRequestRecord {
   query: string;
   channel: RequestChannel;
   clientIp: string;
+  ipLocation: string;
+  ipInfo?: IpGeoInfo;
   isLoopback: boolean;
   userAgent: string;
   origin: string;
@@ -174,6 +179,10 @@ export class TrafficMonitor {
   private readonly requests: HttpRequestRecord[] = [];
   private nextReqId = 1;
 
+  hasMcpSession(id: string): boolean {
+    return this.mcpSessions.has(id);
+  }
+
   registerMcpSession(params: {
     id: string;
     kind: 'mcp-http' | 'mcp-sse';
@@ -189,6 +198,7 @@ export class TrafficMonitor {
     const ua = String(reqHeader(params.req, 'user-agent') || 'Unknown');
     const origin = String(reqHeader(params.req, 'origin') || '');
     const host = String(reqHeader(params.req, 'host') || '');
+    const ipInfo = lookupIpInfo(params.clientIp);
     const label = params.clientName
       ? `${params.clientName}${params.clientVersion ? ` v${params.clientVersion}` : ''}`
       : params.kind === 'mcp-sse'
@@ -202,6 +212,8 @@ export class TrafficMonitor {
       clientName: params.clientName,
       clientVersion: params.clientVersion,
       clientIp: params.clientIp,
+      ipLocation: ipInfo.summary,
+      ipInfo,
       isLoopback: params.isLoopback,
       userAgent: ua,
       origin,
@@ -270,11 +282,14 @@ export class TrafficMonitor {
       existing.lastPath = params.url.pathname;
       if (params.expiresAtMs) existing.expiresAt = new Date(params.expiresAtMs).toISOString();
     } else {
+      const ipInfo = lookupIpInfo(params.clientIp);
       this.consoleUsers.set(id, {
         id,
         kind: 'console',
         label,
         clientIp: params.clientIp,
+        ipLocation: ipInfo.summary,
+        ipInfo,
         isLoopback: params.isLoopback,
         userAgent: ua,
         origin,
@@ -307,10 +322,13 @@ export class TrafficMonitor {
     }
   }
 
-  recordRequest(entry: Omit<HttpRequestRecord, 'id'>): void {
+  recordRequest(entry: Omit<HttpRequestRecord, 'id' | 'ipLocation' | 'ipInfo'>): void {
+    const ipInfo = lookupIpInfo(entry.clientIp);
     this.requests.unshift({
       id: this.nextReqId++,
       ...entry,
+      ipLocation: ipInfo.summary,
+      ipInfo,
     });
     if (this.requests.length > MAX_REQUEST_HISTORY) {
       this.requests.length = MAX_REQUEST_HISTORY;
@@ -343,6 +361,7 @@ export class TrafficMonitor {
         (r) =>
           r.path.toLowerCase().includes(needle) ||
           r.clientIp.toLowerCase().includes(needle) ||
+          r.ipLocation.toLowerCase().includes(needle) ||
           r.userAgent.toLowerCase().includes(needle) ||
           (r.mcpMethod?.toLowerCase().includes(needle) ?? false) ||
           (r.sessionId?.toLowerCase().includes(needle) ?? false),

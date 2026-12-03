@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AppPreset } from '../../../types';
-import { Button, inputCls, ModalDialog } from '../../../components/ui';
+import { Button, FormInput, ModalDialog } from '../../../components/ui';
 
 export interface AppPresetModalProps {
   open: boolean;
@@ -38,72 +38,58 @@ export function AppPresetModal({
         </>
       }
     >
-      <form id="app-preset-form" onSubmit={onSubmit} className="space-y-3 text-xs">
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span>唯一 ID *</span>
-            <input
-              type="text"
-              value={draft.id}
-              onChange={(e) => onChange((d) => ({ ...d, id: e.target.value }))}
-              placeholder="如 redis-ping"
-              className={`${inputCls} font-mono`}
-              required
-            />
-          </label>
-          <label className="space-y-1">
-            <span>分类</span>
-            <input
-              type="text"
-              value={draft.category}
-              onChange={(e) => onChange((d) => ({ ...d, category: e.target.value }))}
-              placeholder="如 Redis / Docker / 自定义"
-              className={inputCls}
-            />
-          </label>
+      <form id="app-preset-form" onSubmit={onSubmit} className="space-y-3.5">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FormInput
+            kind="text"
+            mono
+            required
+            label="唯一 ID"
+            value={draft.id}
+            onValueChange={(v) => onChange((d) => ({ ...d, id: v }))}
+            placeholder="如 redis-ping"
+          />
+          <FormInput
+            kind="text"
+            label="分类"
+            value={draft.category}
+            onValueChange={(v) => onChange((d) => ({ ...d, category: v }))}
+            placeholder="如 Redis / Docker / 自定义"
+          />
         </div>
-        <label className="block space-y-1">
-          <span>展示名称 *</span>
-          <input
-            type="text"
-            value={draft.name}
-            onChange={(e) => onChange((d) => ({ ...d, name: e.target.value }))}
-            placeholder="如 检查 Redis 状态"
-            className={inputCls}
-            required
-          />
-        </label>
-        <label className="block space-y-1">
-          <span>执行命令 *</span>
-          <input
-            type="text"
-            value={draft.command}
-            onChange={(e) => onChange((d) => ({ ...d, command: e.target.value }))}
-            placeholder="如 redis-cli ping && redis-cli dbsize"
-            className={`${inputCls} font-mono`}
-            required
-          />
-        </label>
-        <label className="block space-y-1">
-          <span>固定工作目录（可选）</span>
-          <input
-            type="text"
-            value={draft.cwd || ''}
-            onChange={(e) => onChange((d) => ({ ...d, cwd: e.target.value }))}
-            placeholder="留空使用终端默认目录"
-            className={`${inputCls} font-mono`}
-          />
-        </label>
-        <label className="block space-y-1">
-          <span>功能说明（可选）</span>
-          <input
-            type="text"
-            value={draft.description}
-            onChange={(e) => onChange((d) => ({ ...d, description: e.target.value }))}
-            placeholder="简短描述该快捷命令的用途"
-            className={inputCls}
-          />
-        </label>
+        <FormInput
+          kind="text"
+          required
+          label="展示名称"
+          value={draft.name}
+          onValueChange={(v) => onChange((d) => ({ ...d, name: v }))}
+          placeholder="如 检查 Redis 状态"
+        />
+        <FormInput
+          kind="text"
+          mono
+          required
+          label="执行命令"
+          value={draft.command}
+          onValueChange={(v) => onChange((d) => ({ ...d, command: v }))}
+          placeholder="如 redis-cli ping && redis-cli dbsize"
+        />
+        <FormInput
+          kind="text"
+          mono
+          label="固定工作目录（可选）"
+          value={draft.cwd || ''}
+          onValueChange={(v) => onChange((d) => ({ ...d, cwd: v }))}
+          placeholder="留空使用终端默认目录"
+        />
+        <FormInput
+          kind="textarea"
+          rows={2}
+          label="功能说明（可选）"
+          value={draft.description}
+          onValueChange={(v) => onChange((d) => ({ ...d, description: v }))}
+          placeholder="简短描述该快捷命令的用途"
+        />
       </form>
     </ModalDialog>
   );

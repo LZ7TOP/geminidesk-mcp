@@ -1,0 +1,107 @@
+.table-scroll {
+  overflow: auto;
+  max-inline-size: 100%;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+}
+
+.sticky-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.sticky-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 20;
+}
+
+.sticky-table thead th {
+  background: var(--table-head-bg);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.sticky-table tbody tr td {
+  background: var(--surface-card);
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background-color 140ms ease;
+}
+
+.sticky-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.sticky-table tbody tr.dt-row-hover:hover td {
+  background: var(--table-row-hover);
+}
+
+.sticky-table th.dt-sticky-right,
+.sticky-table td.dt-sticky-right {
+  position: sticky;
+  inset-inline-end: 0;
+  border-inline-start: 1px solid var(--border-subtle);
+  box-shadow: var(--table-sticky-shadow);
+}
+
+.sticky-table th.dt-sticky-right {
+  z-index: 30;
+}
+
+.sticky-table td.dt-sticky-right {
+  z-index: 15;
+}
+
+.sticky-table th.dt-sticky-left,
+.sticky-table td.dt-sticky-left {
+  position: sticky;
+  inset-inline-start: 0;
+  box-shadow: var(--table-sticky-left-shadow);
+}
+
+.sticky-table th.dt-sticky-left {
+  z-index: 30;
+}
+
+.sticky-table td.dt-sticky-left {
+  z-index: 15;
+}
+
+.ui-field-control {
+  background: var(--field-bg);
+  border: 1px solid var(--border-strong);
+  color: var(--text-main);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+
+.ui-field-control:hover:not(:disabled):not(:focus) {
+  background: var(--field-bg-hover);
+}
+
+.ui-field-control:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--field-ring);
+}
+
+.ui-field-control[data-invalid='true'] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgb(255 59 48 / 0.16);
+}
+
+.ui-field-control:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ui-page-shell {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}

@@ -5,6 +5,19 @@ export type SecurityTab = 'policy' | 'sessions' | 'requests';
 export type SessionKind = 'mcp-http' | 'mcp-sse' | 'console';
 export type RequestChannel = 'mcp' | 'sse' | 'api' | 'ui' | 'oauth' | 'health';
 
+export interface IpGeoInfo {
+  ip: string;
+  country: string;
+  countryCode: string;
+  province: string;
+  city: string;
+  isp: string;
+  regionRaw: string;
+  summary: string;
+  isLoopback: boolean;
+  isPrivate: boolean;
+}
+
 export interface ActiveSessionRecord {
   id: string;
   kind: SessionKind;
@@ -12,6 +25,8 @@ export interface ActiveSessionRecord {
   clientName?: string;
   clientVersion?: string;
   clientIp: string;
+  ipLocation?: string;
+  ipInfo?: IpGeoInfo;
   isLoopback: boolean;
   userAgent: string;
   origin: string;
@@ -34,6 +49,8 @@ export interface HttpRequestRecord {
   query: string;
   channel: RequestChannel;
   clientIp: string;
+  ipLocation?: string;
+  ipInfo?: IpGeoInfo;
   isLoopback: boolean;
   userAgent: string;
   origin: string;
