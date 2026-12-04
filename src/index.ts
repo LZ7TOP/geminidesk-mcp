@@ -12,8 +12,15 @@ import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { ConfigStore, loadConfig, type ConfigPatch, type McpConfig } from './config.js';
+import {
+  ConfigStore,
+  loadConfig,
+  type ConfigPatch,
+  type McpConfig,
+  type UpstreamMcpServerConfig,
+} from './config.js';
 import { createMcpServerBundle } from './server.js';
+import { readLocalSkill, scanLocalSkills } from './tools/extensions.js';
 import {
   cancelAntigravityTaskById,
   getAntigravityConversationMessages,
@@ -53,7 +60,15 @@ import {
   TrafficMonitor,
 } from './utils/trafficMonitor.js';
 import { ConsoleAuthManager, extractRpId } from './utils/consoleAuth.js';
+import {
+  deleteLocalClientMcpServer,
+  resolveLocalMcpEntryRaw,
+  scanLocalMcpServers,
+  upsertLocalClientMcpServer,
+  type LocalClientId,
+} from './utils/localMcpScanner.js';
 import { OAuthManager } from './utils/oauth.js';
+import { upstreamMcpManager } from './utils/upstreamMcp.js';
 import { applyProjectUpdate, checkProjectUpdate } from './utils/updater.js';
 
 const oauthManager = new OAuthManager();
@@ -567,6 +582,10 @@ function handleConsoleAuthCli(argv: string[]): boolean {
 }
 
 async function startStdioServer(configStore: ConfigStore, audit: AuditLogger): Promise<void> {
+  const initCfg = configStore.get();
+  if (initCfg.extensions.enabled && initCfg.extensions.upstreamServers.length > 0) {
+    await upstreamMcpManager.syncAll(initCfg.extensions.upstreamServers).catch(() => {});
+  }
   const { server } = createMcpServerBundle(configStore, audit);
   const transport = new StdioServerTransport();
   await server.connect(transport);
@@ -578,6 +597,7 @@ async function startStdioServer(configStore: ConfigStore, audit: AuditLogger): P
 
   const shutdown = async () => {
     configStore.stopWatching();
+    await upstreamMcpManager.closeAll().catch(() => {});
     await server.close().catch(() => {});
     process.exit(0);
   };
@@ -586,7 +606,10 @@ async function startStdioServer(configStore: ConfigStore, audit: AuditLogger): P
 }
 
 async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Promise<void> {
-  const uiBundle = createMcpServerBundle(configStore, audit);
+  let uiBundle = createMcpServerBundle(configStore, audit);
+  const refreshUiBundle = () => {
+    uiBundle = createMcpServerBundle(configStore, audit);
+  };
   const tunnelManager = new TunnelManager();
   setArtifactLocalBaseResolver(() => {
     const c = configStore.get();
@@ -2827,6 +2850,375 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
           return;
         }
 
+        // Extensions & Local MCP Management Hub (/api/extensions/*)
+        if (req.method === 'GET' && url.pathname === '/api/extensions/overview') {
+          try {
+            const currentCfg = configStore.get();
+            const localScan = scanLocalMcpServers(currentCfg.extensions.upstreamServers);
+            const upstreamStatuses = upstreamMcpManager.getStatuses(
+              currentCfg.extensions.upstreamServers,
+            );
+            const skills = scanLocalSkills(currentCfg.extensions.skillsDirs);
+            sendJson(res, 200, {
+              ok: true,
+              enabled: currentCfg.extensions.enabled,
+              skillsDirs: currentCfg.extensions.skillsDirs,
+              localClients: localScan.clients,
+              localServers: localScan.servers,
+              upstreamServers: upstreamStatuses,
+              skills,
+            });
+          } catch (err) {
+            sendJson(res, 500, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/extensions/local/link') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as {
+              clientId?: LocalClientId;
+              serverId?: string;
+              enabled?: boolean;
+              toolPrefix?: string;
+            };
+            if (!body.clientId || !body.serverId) {
+              sendJson(res, 400, { ok: false, error: 'clientId 和 serverId 为必填项' });
+              return;
+            }
+            const rawEntry = resolveLocalMcpEntryRaw(body.clientId, body.serverId);
+            const currentCfg = configStore.get();
+            const existingList = [...currentCfg.extensions.upstreamServers];
+            const matchIdx = existingList.findIndex(
+              (u) =>
+                u.id === body.serverId ||
+                (rawEntry?.url && u.url && u.url === rawEntry.url) ||
+                (rawEntry?.command &&
+                  u.command &&
+                  u.command === rawEntry.command &&
+                  u.id.includes(body.serverId!)),
+            );
+
+            const targetEnabled = body.enabled !== false;
+            let targetServerId = body.serverId;
+
+            if (targetEnabled) {
+              if (!rawEntry) {
+                sendJson(res, 404, {
+                  ok: false,
+                  error: `未在本机 ${body.clientId} 配置中找到 MCP「${body.serverId}」`,
+                });
+                return;
+              }
+              const cleanPrefix = (body.toolPrefix || rawEntry.serverId)
+                .replace(/[^a-zA-Z0-9_]/g, '_')
+                .toLowerCase();
+              const nextServer: UpstreamMcpServerConfig = {
+                id: matchIdx >= 0 ? existingList[matchIdx].id : rawEntry.serverId,
+                name: matchIdx >= 0 ? existingList[matchIdx].name : rawEntry.serverId,
+                enabled: true,
+                transport: rawEntry.transport,
+                ...(rawEntry.url ? { url: rawEntry.url } : {}),
+                ...(rawEntry.command ? { command: rawEntry.command } : {}),
+                ...(rawEntry.args ? { args: rawEntry.args } : {}),
+                headers: rawEntry.headers || {},
+                env: rawEntry.env || {},
+                toolPrefix: matchIdx >= 0 ? existingList[matchIdx].toolPrefix : cleanPrefix,
+                timeoutMs: matchIdx >= 0 ? existingList[matchIdx].timeoutMs : 30000,
+                sourceClient: rawEntry.clientId,
+              };
+              targetServerId = nextServer.id;
+              if (matchIdx >= 0) {
+                existingList[matchIdx] = nextServer;
+              } else {
+                existingList.push(nextServer);
+              }
+            } else if (matchIdx >= 0) {
+              targetServerId = existingList[matchIdx].id;
+              existingList[matchIdx] = {
+                ...existingList[matchIdx],
+                enabled: false,
+              };
+            }
+
+            configStore.update({
+              extensions: {
+                enabled: true,
+                upstreamServers: existingList,
+              },
+            });
+            configStore.saveToFile();
+
+            const updatedCfg = configStore.get();
+            const targetCfg = updatedCfg.extensions.upstreamServers.find(
+              (s) => s.id === targetServerId,
+            );
+            let syncStatus = null;
+            if (targetCfg) {
+              await upstreamMcpManager.syncServer(targetCfg);
+              syncStatus = upstreamMcpManager.getStatuses([targetCfg])[0] ?? null;
+            }
+            refreshUiBundle();
+
+            sendJson(res, 200, {
+              ok: true,
+              linked: targetEnabled,
+              serverId: targetServerId,
+              syncStatus,
+              config: configStore.getSanitized(),
+            });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/extensions/local/upsert') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as {
+              clientId?: LocalClientId;
+              serverId?: string;
+              transport?: 'http' | 'stdio';
+              url?: string;
+              command?: string;
+              args?: string[];
+              headers?: Record<string, string>;
+              env?: Record<string, string>;
+              preserveSecrets?: boolean;
+            };
+            if (!body.clientId || !body.serverId?.trim()) {
+              sendJson(res, 400, { ok: false, error: 'clientId 和 serverId 不能为空' });
+              return;
+            }
+            const result = upsertLocalClientMcpServer({
+              clientId: body.clientId,
+              serverId: body.serverId.trim(),
+              transport: body.transport === 'stdio' ? 'stdio' : 'http',
+              url: body.url,
+              command: body.command,
+              args: body.args,
+              headers: body.headers,
+              env: body.env,
+              preserveSecrets: body.preserveSecrets !== false,
+            });
+            sendJson(res, 200, { ok: true, ...result });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'DELETE' && url.pathname.startsWith('/api/extensions/local/')) {
+          try {
+            const rest = url.pathname.slice('/api/extensions/local/'.length);
+            const parts = rest.split('/').map((s) => decodeURIComponent(s));
+            if (parts.length < 2 || !parts[0] || !parts[1]) {
+              sendJson(res, 400, { ok: false, error: '无效的本地 MCP 路径参数' });
+              return;
+            }
+            const clientId = parts[0] as LocalClientId;
+            const serverId = parts.slice(1).join('/');
+            const result = deleteLocalClientMcpServer(clientId, serverId);
+            sendJson(res, 200, { ok: true, ...result });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/extensions/upstream/upsert') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as Partial<UpstreamMcpServerConfig> & {
+              preserveSecrets?: boolean;
+            };
+            const id = body.id?.trim();
+            if (!id) {
+              sendJson(res, 400, { ok: false, error: '服务 ID 不能为空' });
+              return;
+            }
+            const transport = body.transport === 'stdio' ? 'stdio' : 'http';
+            if (transport === 'http' && !body.url?.trim()) {
+              sendJson(res, 400, { ok: false, error: 'HTTP 模式必须填写 URL' });
+              return;
+            }
+            if (transport === 'stdio' && !body.command?.trim()) {
+              sendJson(res, 400, { ok: false, error: 'Stdio 模式必须填写启动命令' });
+              return;
+            }
+
+            const currentCfg = configStore.get();
+            const existingList = [...currentCfg.extensions.upstreamServers];
+            const idx = existingList.findIndex((s) => s.id === id);
+            const prev = idx >= 0 ? existingList[idx] : undefined;
+
+            const nextHeaders =
+              body.headers && Object.keys(body.headers).length > 0
+                ? body.headers
+                : body.preserveSecrets !== false && prev?.headers
+                  ? prev.headers
+                  : undefined;
+            const nextEnv =
+              body.env && Object.keys(body.env).length > 0
+                ? body.env
+                : body.preserveSecrets !== false && prev?.env
+                  ? prev.env
+                  : undefined;
+
+            const nextServer: UpstreamMcpServerConfig = {
+              id,
+              name: body.name?.trim() || prev?.name || id,
+              enabled: body.enabled ?? prev?.enabled ?? true,
+              transport,
+              ...(transport === 'http' ? { url: body.url!.trim() } : {}),
+              ...(transport === 'stdio'
+                ? {
+                    command: body.command!.trim(),
+                    args: Array.isArray(body.args) ? body.args.map(String) : [],
+                  }
+                : {}),
+              headers: nextHeaders || {},
+              env: nextEnv || {},
+              toolPrefix: (body.toolPrefix?.trim() || prev?.toolPrefix || id)
+                .replace(/[^a-zA-Z0-9_]/g, '_')
+                .toLowerCase(),
+              timeoutMs:
+                typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs)
+                  ? body.timeoutMs
+                  : (prev?.timeoutMs ?? 30000),
+              ...(body.sourceClient || prev?.sourceClient
+                ? { sourceClient: body.sourceClient || prev?.sourceClient }
+                : {}),
+            };
+
+            if (idx >= 0) {
+              existingList[idx] = nextServer;
+            } else {
+              existingList.push(nextServer);
+            }
+
+            configStore.update({
+              extensions: {
+                enabled: true,
+                upstreamServers: existingList,
+              },
+            });
+            configStore.saveToFile();
+
+            await upstreamMcpManager.syncServer(nextServer);
+            const syncStatus = upstreamMcpManager.getStatuses([nextServer])[0] ?? null;
+            refreshUiBundle();
+
+            sendJson(res, 200, {
+              ok: true,
+              serverId: id,
+              syncStatus,
+              config: configStore.getSanitized(),
+            });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'DELETE' && url.pathname.startsWith('/api/extensions/upstream/')) {
+          try {
+            const id = decodeURIComponent(
+              url.pathname.slice('/api/extensions/upstream/'.length),
+            ).trim();
+            if (!id) {
+              sendJson(res, 400, { ok: false, error: '无效的上游服务 ID' });
+              return;
+            }
+            const currentCfg = configStore.get();
+            const nextList = currentCfg.extensions.upstreamServers.filter((s) => s.id !== id);
+            await upstreamMcpManager.disconnectServer(id);
+            configStore.update({
+              extensions: {
+                upstreamServers: nextList,
+              },
+            });
+            configStore.saveToFile();
+            refreshUiBundle();
+            sendJson(res, 200, {
+              ok: true,
+              deleted: id,
+              config: configStore.getSanitized(),
+            });
+          } catch (err) {
+            sendJson(res, 400, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/extensions/sync') {
+          try {
+            const body = ((await readJsonBody(req)) ?? {}) as { serverId?: string };
+            const currentCfg = configStore.get();
+            if (body.serverId) {
+              const target = currentCfg.extensions.upstreamServers.find(
+                (s) => s.id === body.serverId,
+              );
+              if (!target) {
+                sendJson(res, 404, { ok: false, error: `未找到上游 MCP「${body.serverId}」` });
+                return;
+              }
+              await upstreamMcpManager.syncServer(target);
+              const status = upstreamMcpManager.getStatuses([target])[0];
+              refreshUiBundle();
+              sendJson(res, 200, { ok: true, statuses: status ? [status] : [] });
+              return;
+            }
+            await upstreamMcpManager.syncAll(currentCfg.extensions.upstreamServers);
+            const statuses = upstreamMcpManager.getStatuses(currentCfg.extensions.upstreamServers);
+            refreshUiBundle();
+            sendJson(res, 200, { ok: true, statuses });
+          } catch (err) {
+            sendJson(res, 500, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
+        if (req.method === 'GET' && url.pathname === '/api/extensions/skills/read') {
+          try {
+            const name = url.searchParams.get('name')?.trim() || '';
+            const file = url.searchParams.get('file')?.trim() || 'SKILL.md';
+            if (!name) {
+              sendJson(res, 400, { ok: false, error: '缺少技能名称参数 name' });
+              return;
+            }
+            const currentCfg = configStore.get();
+            const data = readLocalSkill(currentCfg.extensions.skillsDirs, name, file);
+            sendJson(res, 200, { ok: true, ...data });
+          } catch (err) {
+            sendJson(res, 404, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
         sendJson(res, 404, { ok: false, error: `Unknown API route: ${url.pathname}` });
         return;
       }
@@ -3111,6 +3503,33 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
     runtimeLogger.info('ui', `Web Console available at ${baseUrl}/`);
   }
 
+  // 启动时异步同步已关联的上游扩展 MCP 工具
+  if (
+    initialHttpCfg.extensions.enabled &&
+    initialHttpCfg.extensions.upstreamServers.some((s) => s.enabled)
+  ) {
+    upstreamMcpManager
+      .syncAll(initialHttpCfg.extensions.upstreamServers)
+      .then(() => {
+        refreshUiBundle();
+        const statuses = upstreamMcpManager.getStatuses(
+          configStore.get().extensions.upstreamServers,
+        );
+        const totalTools = statuses.reduce((acc, s) => acc + s.toolCount, 0);
+        const okCount = statuses.filter((s) => s.connected).length;
+        runtimeLogger.info(
+          'extensions',
+          `上游扩展 MCP 同步完成：${okCount}/${statuses.length} 个已连接，共聚合 ${totalTools} 个工具`,
+        );
+      })
+      .catch((err) => {
+        runtimeLogger.warn(
+          'extensions',
+          `启动同步上游扩展 MCP 失败: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+  }
+
   // 优先接管上次重启前保留在后台的常驻公网隧道（不更换地址）
   tunnelManager
     .restoreDetachedIfAlive(initialHttpCfg.http.port)
@@ -3164,6 +3583,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
   const shutdown = async () => {
     runtimeLogger.info('system', '收到退出信号，正在清理并关闭服务...');
     configStore.stopWatching();
+    await upstreamMcpManager.closeAll().catch(() => {});
     for (const [runId, handle] of activeTerminalRuns.entries()) {
       handle.cancel('shutdown');
       activeTerminalRuns.delete(runId);

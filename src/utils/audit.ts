@@ -16,6 +16,7 @@ export type AuditModule =
   | 'clipboard'
   | 'docker'
   | 'browser'
+  | 'extensions'
   | 'system';
 
 export function inferAuditModule(action: string): AuditModule {
@@ -31,6 +32,7 @@ export function inferAuditModule(action: string): AuditModule {
   if (a.startsWith('clipboard_') || a.startsWith('desktop_')) return 'clipboard';
   if (a.startsWith('docker_')) return 'docker';
   if (a.startsWith('browser_')) return 'browser';
+  if (a.startsWith('skills_') || a.startsWith('extensions_')) return 'extensions';
   return 'system';
 }
 

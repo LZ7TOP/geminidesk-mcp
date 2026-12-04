@@ -30,6 +30,7 @@ export const MODULE_LABELS: Record<string, string> = {
   docker: 'Docker',
   network: '网络调试',
   clipboard: '桌面/剪贴板',
+  extensions: '扩展与技能',
   system: '系统/审计',
 };
 

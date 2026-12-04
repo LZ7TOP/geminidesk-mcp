@@ -30,6 +30,7 @@ export interface ToolDescriptor {
     | 'clipboard'
     | 'docker'
     | 'browser'
+    | 'extensions'
     | 'system';
   auditCategory: AuditCategory;
   params: ToolParamDescriptor[];

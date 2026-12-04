@@ -68,6 +68,11 @@
     "defaultTimeoutMs": 30000,
     "cdpUrl": ""
   },
+  "extensions": {
+    "enabled": true,
+    "skillsDirs": ["~/.agents/skills", "~/.claude/skills"],
+    "upstreamServers": []
+  },
   "audit": {
     "enabled": true,
     "recordReads": false,

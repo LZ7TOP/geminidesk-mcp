@@ -89,6 +89,25 @@ export interface SanitizedConfig {
     defaultTimeoutMs: number;
     cdpUrl: string;
   };
+  extensions?: {
+    enabled: boolean;
+    skillsDirs: string[];
+    upstreamServers: Array<{
+      id: string;
+      name: string;
+      enabled: boolean;
+      transport: 'http' | 'stdio';
+      url?: string;
+      command?: string;
+      args?: string[];
+      toolPrefix: string;
+      sourceClient?: string;
+      headerKeys: string[];
+      envKeys: string[];
+      hasSecretHeaders: boolean;
+      hasSecretEnv: boolean;
+    }>;
+  };
   audit: {
     enabled: boolean;
     recordReads: boolean;
@@ -339,6 +358,7 @@ export type ViewKey =
   | 'terminal'
   | 'antigravity'
   | 'ops'
+  | 'extensions'
   | 'logs'
   | 'config'
   | 'security'

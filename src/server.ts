@@ -5,6 +5,7 @@ import { registerAppTools } from './tools/apps.js';
 import { registerBrowserTools } from './tools/browser.js';
 import { registerClipboardTools } from './tools/clipboard.js';
 import { registerDockerTools } from './tools/docker.js';
+import { registerExtensionTools } from './tools/extensions.js';
 import { registerFilesystemTools } from './tools/filesystem.js';
 import { registerGitTools } from './tools/git.js';
 import { registerLogTools } from './tools/logs.js';
@@ -78,6 +79,7 @@ export function createMcpServerBundle(configStore: ConfigStore, audit: AuditLogg
   registerClipboardTools(server, registry, configStore);
   registerDockerTools(server, registry, configStore);
   registerBrowserTools(server, registry, configStore);
+  registerExtensionTools(server, registry, configStore);
 
   return { server, registry };
 }

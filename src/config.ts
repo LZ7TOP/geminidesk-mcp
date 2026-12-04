@@ -32,6 +32,113 @@ export interface AppShortcutPreset {
   cwd?: string;
 }
 
+export interface UpstreamMcpServerConfig {
+  id: string;
+  name: string;
+  enabled: boolean;
+  transport: 'http' | 'stdio';
+  url?: string;
+  command?: string;
+  args?: string[];
+  headers: Record<string, string>;
+  env: Record<string, string>;
+  toolPrefix: string;
+  timeoutMs: number;
+  sourceClient?: string;
+}
+
+export interface SanitizedUpstreamMcpServerConfig {
+  id: string;
+  name: string;
+  enabled: boolean;
+  transport: 'http' | 'stdio';
+  url?: string;
+  command?: string;
+  args?: string[];
+  headerKeys: string[];
+  envKeys: string[];
+  hasSecretHeaders: boolean;
+  hasSecretEnv: boolean;
+  toolPrefix: string;
+  timeoutMs: number;
+  sourceClient?: string;
+}
+
+const DEFAULT_SKILLS_DIRS = ['~/.agents/skills', '~/.claude/skills'];
+
+function parseStringRecord(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = k.trim();
+    if (!key || v === undefined || v === null) continue;
+    out[key] = String(v);
+  }
+  return out;
+}
+
+function parseUpstreamServers(raw: unknown): UpstreamMcpServerConfig[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const list: UpstreamMcpServerConfig[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const transport: 'http' | 'stdio' = obj.transport === 'stdio' ? 'stdio' : 'http';
+    const url = typeof obj.url === 'string' ? obj.url.trim() : undefined;
+    const command = typeof obj.command === 'string' ? obj.command.trim() : undefined;
+    if (transport === 'http' && !url) continue;
+    if (transport === 'stdio' && !command) continue;
+    const args = Array.isArray(obj.args) ? obj.args.map((a) => String(a)) : undefined;
+    const rawPrefix =
+      typeof obj.toolPrefix === 'string' && obj.toolPrefix.trim() ? obj.toolPrefix.trim() : id;
+    const toolPrefix = rawPrefix.replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase() || 'ext';
+    list.push({
+      id,
+      name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : id,
+      enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
+      transport,
+      ...(url ? { url } : {}),
+      ...(command ? { command } : {}),
+      ...(args ? { args } : {}),
+      headers: parseStringRecord(obj.headers),
+      env: parseStringRecord(obj.env),
+      toolPrefix,
+      timeoutMs:
+        typeof obj.timeoutMs === 'number' && obj.timeoutMs >= 2000
+          ? Math.min(180000, Math.round(obj.timeoutMs))
+          : 30000,
+      ...(typeof obj.sourceClient === 'string' && obj.sourceClient.trim()
+        ? { sourceClient: obj.sourceClient.trim() }
+        : {}),
+    });
+  }
+  return list;
+}
+
+function mergeUpstreamServers(
+  existing: UpstreamMcpServerConfig[],
+  incoming: UpstreamMcpServerConfig[],
+): UpstreamMcpServerConfig[] {
+  const prevById = new Map(existing.map((s) => [s.id, s]));
+  return incoming.map((item) => {
+    const prev = prevById.get(item.id);
+    const headers =
+      Object.keys(item.headers || {}).length > 0 ? item.headers : prev ? { ...prev.headers } : {};
+    const env = Object.keys(item.env || {}).length > 0 ? item.env : prev ? { ...prev.env } : {};
+    return {
+      ...item,
+      headers,
+      env,
+      toolPrefix:
+        (item.toolPrefix || item.id).replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase() || 'ext',
+    };
+  });
+}
+
 export interface McpConfig {
   transport: TransportMode;
   accessMode: AccessMode;
@@ -102,6 +209,11 @@ export interface McpConfig {
     defaultViewportHeight: number;
     defaultTimeoutMs: number;
     cdpUrl: string;
+  };
+  extensions: {
+    enabled: boolean;
+    skillsDirs: string[];
+    upstreamServers: UpstreamMcpServerConfig[];
   };
   audit: {
     enabled: boolean;
@@ -555,6 +667,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
   const fileNetwork = (fileCfg.network ?? {}) as Record<string, unknown>;
   const fileClipboard = (fileCfg.clipboard ?? {}) as Record<string, unknown>;
   const fileBrowser = (fileCfg.browser ?? {}) as Record<string, unknown>;
+  const fileExtensions = (fileCfg.extensions ?? {}) as Record<string, unknown>;
   const fileAudit = (fileCfg.audit ?? {}) as Record<string, unknown>;
   const fileUi = (fileCfg.ui ?? {}) as Record<string, unknown>;
   const fileSecurity = (fileCfg.security ?? {}) as Record<string, unknown>;
@@ -819,6 +932,14 @@ export function loadConfig(argv: string[] = process.argv.slice(2)): McpConfig {
         typeof fileNetwork.enabled === 'boolean' ? fileNetwork.enabled : true,
       ),
     },
+    extensions: {
+      enabled: parseBooleanEnv(
+        process.env.MCP_EXTENSIONS_ENABLED,
+        typeof fileExtensions.enabled === 'boolean' ? fileExtensions.enabled : true,
+      ),
+      skillsDirs: parseStringArray(fileExtensions.skillsDirs) ?? [...DEFAULT_SKILLS_DIRS],
+      upstreamServers: parseUpstreamServers(fileExtensions.upstreamServers) ?? [],
+    },
     clipboard: {
       enabled: parseBooleanEnv(
         process.env.MCP_CLIPBOARD_ENABLED,
@@ -1020,6 +1141,11 @@ export interface ConfigPatch {
   network?: Partial<McpConfig['network']>;
   clipboard?: Partial<McpConfig['clipboard']>;
   browser?: Partial<McpConfig['browser']>;
+  extensions?: {
+    enabled?: boolean;
+    skillsDirs?: string[];
+    upstreamServers?: UpstreamMcpServerConfig[];
+  };
   audit?: Partial<McpConfig['audit']>;
   ui?: Partial<McpConfig['ui']>;
   security?: Partial<McpConfig['security']>;
@@ -1041,9 +1167,12 @@ export interface ConfigPatch {
   };
 }
 
-export type SanitizedMcpConfig = Omit<McpConfig, 'http' | 'mysql' | 'tunnel'> & {
+export type SanitizedMcpConfig = Omit<McpConfig, 'http' | 'mysql' | 'tunnel' | 'extensions'> & {
   mysql: Omit<McpConfig['mysql'], 'profiles'> & {
     profiles: SanitizedMysqlProfile[];
+  };
+  extensions: Omit<McpConfig['extensions'], 'upstreamServers'> & {
+    upstreamServers: SanitizedUpstreamMcpServerConfig[];
   };
   tunnel: Omit<McpConfig['tunnel'], 'cloudflareToken' | 'ngrokAuthToken'> & {
     hasCloudflareToken: boolean;
@@ -1081,6 +1210,7 @@ export class ConfigStore {
     const { authToken, ...httpRest } = this.current.http;
     const { profiles, ...mysqlRest } = this.current.mysql;
     const { cloudflareToken, ngrokAuthToken, ...tunnelRest } = this.current.tunnel;
+    const { upstreamServers, ...extRest } = this.current.extensions;
     return {
       ...this.current,
       mysql: {
@@ -1088,6 +1218,16 @@ export class ConfigStore {
         profiles: profiles.map(({ password, ...rest }) => ({
           ...rest,
           hasPassword: password.length > 0,
+        })),
+      },
+      extensions: {
+        ...extRest,
+        upstreamServers: upstreamServers.map(({ headers, env, ...rest }) => ({
+          ...rest,
+          headerKeys: Object.keys(headers || {}),
+          envKeys: Object.keys(env || {}),
+          hasSecretHeaders: Object.keys(headers || {}).length > 0,
+          hasSecretEnv: Object.keys(env || {}).length > 0,
         })),
       },
       tunnel: {
@@ -1226,6 +1366,23 @@ export class ConfigStore {
           : {}),
         ...(patch.browser?.cdpUrl !== undefined ? { cdpUrl: patch.browser.cdpUrl.trim() } : {}),
       },
+      extensions: {
+        ...this.current.extensions,
+        ...(patch.extensions?.enabled !== undefined ? { enabled: patch.extensions.enabled } : {}),
+        ...(patch.extensions?.skillsDirs !== undefined
+          ? {
+              skillsDirs: patch.extensions.skillsDirs.map((d) => d.trim()).filter(Boolean),
+            }
+          : {}),
+        ...(patch.extensions?.upstreamServers !== undefined
+          ? {
+              upstreamServers: mergeUpstreamServers(
+                this.current.extensions.upstreamServers,
+                patch.extensions.upstreamServers,
+              ),
+            }
+          : {}),
+      },
       audit: {
         ...this.current.audit,
         ...patch.audit,
@@ -1305,6 +1462,7 @@ export class ConfigStore {
       network: this.current.network,
       clipboard: this.current.clipboard,
       browser: this.current.browser,
+      extensions: this.current.extensions,
       audit: this.current.audit,
       ui: this.current.ui,
       security: this.current.security,
@@ -1360,6 +1518,7 @@ export class ConfigStore {
     const fileNetwork = (cfg.network ?? {}) as Record<string, unknown>;
     const fileClipboard = (cfg.clipboard ?? {}) as Record<string, unknown>;
     const fileBrowser = (cfg.browser ?? {}) as Record<string, unknown>;
+    const fileExtensions = (cfg.extensions ?? {}) as Record<string, unknown>;
     const fileAudit = (cfg.audit ?? {}) as Record<string, unknown>;
     const fileUi = (cfg.ui ?? {}) as Record<string, unknown>;
     const fileSecurity = (cfg.security ?? {}) as Record<string, unknown>;
@@ -1513,6 +1672,15 @@ export class ConfigStore {
           ? { defaultTimeoutMs: fileBrowser.defaultTimeoutMs }
           : {}),
         ...(typeof fileBrowser.cdpUrl === 'string' ? { cdpUrl: fileBrowser.cdpUrl.trim() } : {}),
+      },
+      extensions: {
+        ...(typeof fileExtensions.enabled === 'boolean' ? { enabled: fileExtensions.enabled } : {}),
+        ...(parseStringArray(fileExtensions.skillsDirs)
+          ? { skillsDirs: parseStringArray(fileExtensions.skillsDirs) }
+          : {}),
+        ...(parseUpstreamServers(fileExtensions.upstreamServers)
+          ? { upstreamServers: parseUpstreamServers(fileExtensions.upstreamServers) }
+          : {}),
       },
       audit: {
         ...(typeof fileAudit.enabled === 'boolean' ? { enabled: fileAudit.enabled } : {}),

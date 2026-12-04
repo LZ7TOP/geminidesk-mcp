@@ -18,6 +18,7 @@ import { FilesPage } from './pages/files';
 import { TerminalPage } from './pages/terminal';
 import { AntigravityPage } from './pages/antigravity';
 import { OpsPage } from './pages/ops';
+import { ExtensionsPage } from './pages/extensions';
 import { LogsPage } from './pages/logs';
 import { ConfigPage } from './pages/config';
 import { SecurityPage } from './pages/security';
@@ -161,6 +162,14 @@ export function App() {
             )}
             {view === 'ops' && (
               <OpsPage config={app.config} onConfigUpdated={app.setConfig} notify={notify} />
+            )}
+            {view === 'extensions' && (
+              <ExtensionsPage
+                config={app.config}
+                onConfigUpdated={app.setConfig}
+                onToolsChanged={() => void app.bootstrap()}
+                notify={notify}
+              />
             )}
             {view === 'logs' && (
               <LogsPage
