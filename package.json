@@ -1,6 +1,6 @@
 {
   "name": "geminidesk-mcp",
-  "version": "1.8.2",
+  "version": "1.9.0",
   "description": "GeminiDesk MCP — Cross-platform local system management MCP server & visual Web Console built for Gemini and AI agents",
   "author": "LZ7TOP",
   "license": "MIT",
