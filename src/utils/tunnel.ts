@@ -76,6 +76,18 @@ function extractNgrokUrl(text: string): string | null {
   return m2 ? m2[0] : null;
 }
 
+export interface StartTunnelOptions {
+  localPort: number;
+  localHost?: string;
+  mode: TunnelMode;
+  cloudflareToken?: string;
+  ngrokAuthToken?: string;
+  ngrokDomain?: string;
+  keepAliveOnRestart?: boolean;
+  publicHealthUrl?: string;
+  forceRestart?: boolean;
+}
+
 export class TunnelManager {
   private child: ChildProcess | null = null;
   private detachedPid: number | null = null;
@@ -85,6 +97,132 @@ export class TunnelManager {
   private startedAt: string | null = null;
   private recentLogs: string[] = [];
   private lastError: string | null = null;
+  private lastStartOptions: StartTunnelOptions | null = null;
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  private watchdogBusy = false;
+  private consecutiveHealthFailures = 0;
+  private lastWatchdogTickAt = Date.now();
+  private onWatchdogEvent?: (level: 'info' | 'warn', message: string) => void;
+
+  setLogger(cb: (level: 'info' | 'warn', message: string) => void): void {
+    this.onWatchdogEvent = cb;
+  }
+
+  private emitLog(level: 'info' | 'warn', message: string): void {
+    this.onWatchdogEvent?.(level, message);
+  }
+
+  private normalizeHealthBaseUrl(raw?: string | null): string | null {
+    const trimmed = raw?.trim().replace(/\/+$/, '');
+    if (!trimmed || !/^https?:\/\//i.test(trimmed)) return null;
+    try {
+      return new URL(trimmed).origin;
+    } catch {
+      return null;
+    }
+  }
+
+  async verifyTunnelAlive(
+    rawPublicUrl?: string | null,
+  ): Promise<{ alive: boolean; reason?: string }> {
+    const base = this.normalizeHealthBaseUrl(rawPublicUrl || this.publicUrl);
+    if (this.mode === 'quick' || this.mode === 'token') {
+      try {
+        const readyRes = await fetch('http://127.0.0.1:20241/ready', {
+          signal: AbortSignal.timeout(2500),
+        });
+        if (!readyRes.ok) {
+          return { alive: false, reason: `cloudflared /ready returned ${readyRes.status}` };
+        }
+      } catch {
+        // Ignore if metrics port is unavailable or non-default; rely on public URL check below
+      }
+    }
+
+    if (!base) return { alive: true };
+    try {
+      const res = await fetch(`${base}/health`, {
+        signal: AbortSignal.timeout(6500),
+      });
+      if (res.status === 530 || res.status === 502 || res.status === 503 || res.status === 504) {
+        return { alive: false, reason: `Public health check returned HTTP ${res.status}` };
+      }
+      return { alive: res.ok, reason: res.ok ? undefined : `HTTP ${res.status}` };
+    } catch (err) {
+      return {
+        alive: false,
+        reason: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  startWatchdog(): void {
+    if (this.watchdogTimer) return;
+    this.lastWatchdogTickAt = Date.now();
+    this.watchdogTimer = setInterval(() => {
+      void this.runWatchdogTick();
+    }, 25_000);
+    this.watchdogTimer.unref?.();
+  }
+
+  stopWatchdog(): void {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+    this.consecutiveHealthFailures = 0;
+  }
+
+  private async runWatchdogTick(): Promise<void> {
+    if (this.watchdogBusy || !this.lastStartOptions) return;
+    this.watchdogBusy = true;
+    const now = Date.now();
+    const sleptAcrossWake = now - this.lastWatchdogTickAt > 45_000;
+    this.lastWatchdogTickAt = now;
+
+    try {
+      if (sleptAcrossWake) {
+        // Give macOS Wi-Fi / proxy a moment to settle after waking from sleep
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+
+      const opts = this.lastStartOptions;
+      if (!opts) return;
+      const status = this.getStatus();
+
+      if (!status.running) {
+        this.consecutiveHealthFailures = 0;
+        this.emitLog('warn', `检测到隧道进程 (${opts.mode}) 已退出，正在自动拉起…`);
+        await this.startTunnel({ ...opts, forceRestart: true });
+        return;
+      }
+
+      const probeUrl = opts.publicHealthUrl || status.publicUrl;
+      const check = await this.verifyTunnelAlive(probeUrl);
+      if (check.alive) {
+        this.consecutiveHealthFailures = 0;
+        return;
+      }
+
+      this.consecutiveHealthFailures += 1;
+      const isDefinitiveEdgeDrop = Boolean(check.reason?.includes('HTTP 530'));
+      if (sleptAcrossWake || isDefinitiveEdgeDrop || this.consecutiveHealthFailures >= 2) {
+        this.consecutiveHealthFailures = 0;
+        this.emitLog(
+          'warn',
+          `隧道健康探活失败 (${check.reason || 'unreachable'})，正在自动重建连接以消除 Error 1033…`,
+        );
+        await this.startTunnel({ ...opts, forceRestart: true });
+      }
+    } catch (err) {
+      this.emitLog(
+        'warn',
+        `隧道自动保活检查异常: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      this.watchdogBusy = false;
+    }
+  }
 
   private saveState(localPort: number): void {
     try {
@@ -223,7 +361,10 @@ export class TunnelManager {
   /**
    * 尝试接管上一次 MCP 重启前保留在后台的常驻隧道进程（不杀进程、不更换公网地址）
    */
-  async restoreDetachedIfAlive(localPort: number): Promise<TunnelStatus | null> {
+  async restoreDetachedIfAlive(
+    localPort: number,
+    restoreOptions?: StartTunnelOptions,
+  ): Promise<TunnelStatus | null> {
     const state = this.readState();
     if (!state || state.localPort !== localPort) {
       return null;
@@ -238,6 +379,10 @@ export class TunnelManager {
         this.detachedPid = null;
         this.startedAt = state.startedAt;
         this.lastError = null;
+        if (restoreOptions) {
+          this.lastStartOptions = restoreOptions;
+          this.startWatchdog();
+        }
         return this.getStatus();
       }
       this.clearState();
@@ -265,6 +410,25 @@ export class TunnelManager {
         this.recentLogs.some((l) => l.includes('Registered tunnel connection')),
       );
       this.lastError = null;
+
+      // Verify the adopted detached tunnel isn't a stale zombie (e.g. Error 1033)
+      const probeTarget = restoreOptions?.publicHealthUrl || this.publicUrl;
+      if (probeTarget) {
+        const health = await this.verifyTunnelAlive(probeTarget);
+        if (!health.alive) {
+          this.emitLog(
+            'warn',
+            `接管的隧道进程处于僵尸断连状态 (${health.reason || 'unreachable'})，将立即重建…`,
+          );
+          await this.stop();
+          return null;
+        }
+      }
+
+      if (restoreOptions) {
+        this.lastStartOptions = restoreOptions;
+        this.startWatchdog();
+      }
       return this.getStatus();
     }
 
@@ -429,23 +593,26 @@ export class TunnelManager {
    * 统一隧道启动入口：支持 cloudflared (quick/token)、ngrok (静态域名)、tailscale (Funnel)
    * 开启 keepAliveOnRestart 时以独立常驻进程运行，重启 MCP 服务不更换地址。
    */
-  async startTunnel(options: {
-    localPort: number;
-    localHost?: string;
-    mode: TunnelMode;
-    cloudflareToken?: string;
-    ngrokAuthToken?: string;
-    ngrokDomain?: string;
-    keepAliveOnRestart?: boolean;
-  }): Promise<TunnelStatus> {
-    // 如果已有同模式常驻隧道存活，直接复用（绝不换地址！）
+  async startTunnel(options: StartTunnelOptions): Promise<TunnelStatus> {
+    this.lastStartOptions = { ...options, forceRestart: false };
+    this.startWatchdog();
+
+    // 如果已有同模式常驻隧道存活，先做真实端到端探活，健康才复用，僵尸进程立即重建
     const current = this.getStatus();
     if (
+      !options.forceRestart &&
       current.running &&
       current.mode === options.mode &&
       (current.publicUrl || current.mode === 'token')
     ) {
-      return current;
+      const check = await this.verifyTunnelAlive(options.publicHealthUrl || current.publicUrl);
+      if (check.alive) {
+        return current;
+      }
+      this.emitLog(
+        'warn',
+        `现有隧道进程 (${current.pid ?? 'detached'}) 探活失败 (${check.reason || 'unreachable'})，正在自动重启…`,
+      );
     }
 
     if (options.mode === 'ngrok') {
@@ -468,6 +635,7 @@ export class TunnelManager {
       mode: options.mode,
       token: options.cloudflareToken,
       keepAliveOnRestart: options.keepAliveOnRestart ?? true,
+      publicHealthUrl: options.publicHealthUrl,
     });
   }
 
@@ -592,6 +760,7 @@ export class TunnelManager {
     mode: 'quick' | 'token';
     token?: string;
     keepAliveOnRestart?: boolean;
+    publicHealthUrl?: string;
   }): Promise<TunnelStatus> {
     const tools = this.getToolPaths();
     if (!tools.cloudflaredPath) {
@@ -634,7 +803,8 @@ export class TunnelManager {
     const spawnOnce = async (): Promise<TunnelStatus> => {
       await this.stop();
       this.mode = options.mode;
-      this.publicUrl = null;
+      this.publicUrl =
+        options.mode === 'token' ? this.normalizeHealthBaseUrl(options.publicHealthUrl) : null;
       this.connected = false;
       this.startedAt = new Date().toISOString();
       this.recentLogs = [];
@@ -714,10 +884,13 @@ export class TunnelManager {
    * 仅在 Node 进程退出时脱离隧道（不杀常驻进程、保留 tunnel-state.json 以便新进程秒接管）
    */
   detach(): void {
+    this.stopWatchdog();
     this.child = null;
   }
 
   async stop(): Promise<TunnelStatus> {
+    this.lastStartOptions = null;
+    this.stopWatchdog();
     if (this.mode === 'tailscale') {
       const tools = this.getToolPaths();
       if (tools.tailscalePath) {

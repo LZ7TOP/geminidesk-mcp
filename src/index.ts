@@ -611,6 +611,10 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
     uiBundle = createMcpServerBundle(configStore, audit);
   };
   const tunnelManager = new TunnelManager();
+  tunnelManager.setLogger((level, message) => {
+    if (level === 'warn') runtimeLogger.warn('tunnel', message);
+    else runtimeLogger.info('tunnel', message);
+  });
   setArtifactLocalBaseResolver(() => {
     const c = configStore.get();
     const localHost = c.http.host === '0.0.0.0' ? '127.0.0.1' : c.http.host;
@@ -1661,6 +1665,7 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               ngrokAuthToken: body.ngrokAuthToken ?? cfg.tunnel.ngrokAuthToken,
               ngrokDomain: body.ngrokDomain ?? cfg.tunnel.ngrokDomain,
               keepAliveOnRestart: cfg.tunnel.keepAliveOnRestart,
+              publicHealthUrl: cfg.tunnel.customPublicUrl,
             });
             audit.record({
               source: 'ui',
@@ -2056,17 +2061,16 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
               ) {
                 await tunnelManager.installCloudflared();
               }
-              if (!tunnel.running || !tunnel.publicUrl || !tunnel.connected) {
-                tunnel = await tunnelManager.startTunnel({
-                  localPort: activeCfg.http.port,
-                  localHost: activeCfg.http.host,
-                  mode: targetMode,
-                  cloudflareToken: activeCfg.tunnel.cloudflareToken,
-                  ngrokAuthToken: activeCfg.tunnel.ngrokAuthToken,
-                  ngrokDomain: activeCfg.tunnel.ngrokDomain,
-                  keepAliveOnRestart: activeCfg.tunnel.keepAliveOnRestart,
-                });
-              }
+              tunnel = await tunnelManager.startTunnel({
+                localPort: activeCfg.http.port,
+                localHost: activeCfg.http.host,
+                mode: targetMode,
+                cloudflareToken: activeCfg.tunnel.cloudflareToken,
+                ngrokAuthToken: activeCfg.tunnel.ngrokAuthToken,
+                ngrokDomain: activeCfg.tunnel.ngrokDomain,
+                keepAliveOnRestart: activeCfg.tunnel.keepAliveOnRestart,
+                publicHealthUrl: activeCfg.tunnel.customPublicUrl,
+              });
               const tunnelOk = Boolean(
                 tunnel.running && (tunnel.connected || activeCfg.tunnel.customPublicUrl),
               );
@@ -3530,9 +3534,30 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
       });
   }
 
-  // 优先接管上次重启前保留在后台的常驻公网隧道（不更换地址）
+  // 优先接管上次重启前保留在后台的常驻公网隧道（不更换地址，但若为僵尸连接会自动重建）
+  const startupTunnelMode =
+    initialHttpCfg.tunnel.provider === 'ngrok'
+      ? 'ngrok'
+      : initialHttpCfg.tunnel.provider === 'tailscale'
+        ? 'tailscale'
+        : initialHttpCfg.tunnel.cloudflareToken
+          ? 'token'
+          : 'quick';
+  const startupTunnelOpts = {
+    localPort: initialHttpCfg.http.port,
+    localHost: initialHttpCfg.http.host,
+    mode: startupTunnelMode as 'quick' | 'token' | 'ngrok' | 'tailscale',
+    cloudflareToken: initialHttpCfg.tunnel.cloudflareToken,
+    ngrokAuthToken: initialHttpCfg.tunnel.ngrokAuthToken,
+    ngrokDomain: initialHttpCfg.tunnel.ngrokDomain,
+    keepAliveOnRestart: initialHttpCfg.tunnel.keepAliveOnRestart,
+    publicHealthUrl: initialHttpCfg.tunnel.customPublicUrl,
+  };
   tunnelManager
-    .restoreDetachedIfAlive(initialHttpCfg.http.port)
+    .restoreDetachedIfAlive(
+      initialHttpCfg.http.port,
+      initialHttpCfg.tunnel.provider !== 'custom' ? startupTunnelOpts : undefined,
+    )
     .then((restored) => {
       if (restored?.running) {
         runtimeLogger.info(
@@ -3545,32 +3570,14 @@ async function startHttpServer(configStore: ConfigStore, audit: AuditLogger): Pr
         initialHttpCfg.tunnel.autoStartQuickTunnel &&
         initialHttpCfg.tunnel.provider !== 'custom'
       ) {
-        const mode =
-          initialHttpCfg.tunnel.provider === 'ngrok'
-            ? 'ngrok'
-            : initialHttpCfg.tunnel.provider === 'tailscale'
-              ? 'tailscale'
-              : initialHttpCfg.tunnel.cloudflareToken
-                ? 'token'
-                : 'quick';
-        return tunnelManager
-          .startTunnel({
-            localPort: initialHttpCfg.http.port,
-            localHost: initialHttpCfg.http.host,
-            mode,
-            cloudflareToken: initialHttpCfg.tunnel.cloudflareToken,
-            ngrokAuthToken: initialHttpCfg.tunnel.ngrokAuthToken,
-            ngrokDomain: initialHttpCfg.tunnel.ngrokDomain,
-            keepAliveOnRestart: initialHttpCfg.tunnel.keepAliveOnRestart,
-          })
-          .then((t) => {
-            if (t.publicUrl) {
-              runtimeLogger.info(
-                'tunnel',
-                `公网 HTTPS 隧道就绪: ${t.publicUrl}${initialHttpCfg.http.path}`,
-              );
-            }
-          });
+        return tunnelManager.startTunnel(startupTunnelOpts).then((t) => {
+          if (t.publicUrl) {
+            runtimeLogger.info(
+              'tunnel',
+              `公网 HTTPS 隧道就绪: ${t.publicUrl}${initialHttpCfg.http.path}`,
+            );
+          }
+        });
       }
     })
     .catch((err) => {
